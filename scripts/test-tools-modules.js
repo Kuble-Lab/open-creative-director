@@ -8,6 +8,7 @@ const { TOOL_SOURCE_FILES } = require('./support/tools-source');
 const tools = require('../lib/tools');
 
 const EXPECTED_INTERFACE = [
+  ['workflowToolError', 'function'],
   ['toolDefinitions', 'function'],
   ['executeTool', 'function'],
   ['createImage', 'function'],

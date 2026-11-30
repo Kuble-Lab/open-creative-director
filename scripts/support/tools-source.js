@@ -12,6 +12,7 @@ const TOOL_SOURCE_FILES = [
   'lib/tools/render.js',
   'lib/tools/higgsfield.js',
   'lib/tools/magnific.js',
+  'lib/tools/documents.js',
   'lib/tools/definitions.js',
   'lib/tools.js'
 ];
