@@ -172,7 +172,10 @@ async function run(iso) {
     category: 'text',
     inputs: [{ id: 'in', type: 'text', required: true }],
     outputs: [{ id: 'out', type: 'text' }],
-    execute: async (_ctx, inputs) => ({ variants: [{ out: textValue(String(inputs.in.value).toUpperCase()) }] })
+    execute: async (ctx, inputs) => {
+      await waitGate(ctx.signal);
+      return { variants: [{ out: textValue(String(inputs.in.value).toUpperCase()) }] };
+    }
   });
   registry.register({
     type: 't.paid',
@@ -225,7 +228,7 @@ async function run(iso) {
       gate.started += 1;
       await waitGate(ctx.signal);
       // a paid step makes a new file (it does not hand the input on)
-      const made = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: PNG, ext: '.png', prompt: 'made by a paid step' });
+      const made = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: Buffer.concat([PNG, Buffer.from('paid result')]), ext: '.png', prompt: 'made by a paid step' });
       const entries = await store.readLedger(ctx.sessionId);
       return { variants: [{ image: assetsLib.valueFromLedgerEntry(ctx.sessionId, entries.find((item) => item.id === made.id)) }], cost: { usd: 0.4 } };
     }
@@ -239,8 +242,8 @@ async function run(iso) {
     inputs: [],
     outputs: [{ id: 'a', type: 'image' }, { id: 'b', type: 'image' }],
     execute: async (ctx) => {
-      const one = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: PNG, ext: '.png', prompt: 'two a' });
-      const two = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: PNG, ext: '.png', prompt: 'two b' });
+      const one = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: Buffer.concat([PNG, Buffer.from('a')]), ext: '.png', prompt: 'two a' });
+      const two = await store.saveAsset(ctx.sessionId, { kind: 'image', buffer: Buffer.concat([PNG, Buffer.from('b')]), ext: '.png', prompt: 'two b' });
       const entries = await store.readLedger(ctx.sessionId);
       const value = (id) => assetsLib.valueFromLedgerEntry(ctx.sessionId, entries.find((item) => item.id === id));
       return { variants: [{ a: value(one.id), b: value(two.id) }], cost: { usd: 0.04 } };
@@ -487,7 +490,8 @@ async function run(iso) {
   assert.equal(director.requests.length, requestsBeforeFree + 2, 'no halt: the Director answers once more after the tool');
   const freeEvent = freeTurn.events.find((event) => event.type === 'workflow_run');
   assert.ok(freeEvent, 'the live view gets the card');
-  assert.equal(freeEvent.run.status, 'running');
+  assert.equal(freeEvent.run.status, 'completed');
+  assert.match(director.requests.at(-1).messages.find((m) => m.role === 'tool').content, /ist fertig/);
   assert.equal(freeEvent.run.paid, false);
   assert.equal(freeEvent.run.title, 'Freier Text');
   assert.equal(freeEvent.run.origin, 'template');
@@ -515,11 +519,45 @@ async function run(iso) {
   assert.equal(freeView.result.texts[0].text, 'HALLO WELT');
   assert.equal(freeView.workflowId, freeEvent.run.workflowId);
   assert.equal((await wfStore.listRuns(freeEvent.run.workflowId)).length, 1);
-  assert.equal(workflowRuns.watching(), 0, 'nobody watches a finished run');
+  await waitFor(() => workflowRuns.watching() === 0, 'nobody watches a finished run');
   // the next turn sees the result in the history
   director.say({ text: 'Fertig.' });
   await send(freeChat.id, STAFF1, 'Und?');
   assert.match(JSON.stringify(director.requests.at(-1).messages), /HALLO WELT/);
+
+  // A slow free run returns at the injected deadline, then delivers asynchronously.
+  const slowChat = await store.createSession({ owner: STAFF1 });
+  const freeHeld = openGate();
+  const beforeSlow = Date.now();
+  const slow = await call(slowChat.id, STAFF1, 'run_workflow', { template_id: 'free-text', inputs: { Idee: 'langsam' } }, { freeWorkflowWaitMs: 30 });
+  assert.ok(Date.now() - beforeSlow < 2000, 'the short injected deadline is respected');
+  assert.match(slow.toolResult, /läuft/);
+  assert.equal(slow.events.find((e) => e.type === 'workflow_run').run.status, 'running');
+  await attach(slowChat.id, slow.workflowRunId);
+  freeHeld.release();
+  gate.current = null;
+  assert.equal((await completed(slowChat.id, slow.workflowRunId)).status, 'completed');
+  await waitFor(() => workflowRuns.watching() === 0, 'slow free watcher finished');
+
+  // An unchanged image output reuses an upload, then a cached run reuses it again.
+  const reuseChat = await store.createSession({ owner: STAFF1 });
+  const original = await store.saveAsset(reuseChat.id, { kind: 'upload', buffer: PNG, ext: '.png', prompt: 'Original' });
+  const reuseWf = await mk(STAFF1, 'Foto-Kopie', {
+    nodes: [node('i', 'input.image'), node('o', 'output.result', { label: 'Foto' }, 200, 0)],
+    edges: [edge('io', 'i', 'image', 'o', 'inputs')]
+  });
+  for (let round = 0; round < 2; round += 1) {
+    const reused = await call(reuseChat.id, STAFF1, 'run_workflow', { workflow_id: reuseWf.id, inputs: { 'i.asset': original.id } });
+    assert.match(reused.toolResult, /ist fertig/);
+    assert.ok(reused.toolResult.includes(`unverändert (bereits ${original.id})`));
+    const req = await requestOf(reuseChat.id, reused.workflowRunId);
+    assert.deepEqual(req.result.assets, [{ id: original.id, kind: 'image', label: 'Foto', unchanged: true }]);
+    assert.equal((await store.readLedger(reuseChat.id)).length, 1, 'no duplicate asset');
+    await attach(reuseChat.id, reused.workflowRunId);
+    await workflowRuns.restamp({ sessionId: reuseChat.id, requestId: reused.workflowRunId });
+    assert.deepEqual((await toolMessageOf(reuseChat.id, reused.workflowRunId)).assets, [], 'unchanged media is not displayed again');
+  }
+  await waitFor(() => workflowRuns.watching() === 0, 'reuse watchers finished');
 
   /* ============ D: a paid run: card, click, progress, result ============ */
 
@@ -853,6 +891,8 @@ async function run(iso) {
 
   const boomChat = await store.createSession({ owner: STAFF1 });
   const boom = await call(boomChat.id, STAFF1, 'run_workflow', { template_id: 'boom-flow' });
+  assert.match(boom.toolResult, /fehlgeschlagen/);
+  assert.equal(boom.events.find((e) => e.type === 'workflow_run').run.status, 'failed');
   await attach(boomChat.id, boom.workflowRunId);
   const boomRequest = await completed(boomChat.id, boom.workflowRunId);
   assert.equal(boomRequest.status, 'failed');

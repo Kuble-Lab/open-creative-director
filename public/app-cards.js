@@ -696,8 +696,10 @@ function workflowRunCard(run) {
     if (result.costUsd > 0) facts.push(t('workflowRun.costDone', { amount: videoModelMoney(result.costUsd) }));
     else if (result.credits > 0) facts.push(t('workflowRun.costDone', { amount: workflowRunCredits(result.credits) }));
     card.appendChild(textNode('p', 'wr-result', facts.join(' · ')));
-    const count = (result.assets || []).length;
+    const count = (result.assets || []).filter((asset) => !asset.unchanged).length;
     if (count) card.appendChild(textNode('p', 'wr-result-line', t(count === 1 ? 'workflowRun.filesOne' : 'workflowRun.filesMany', { count })));
+    const unchanged = [...new Set((result.assets || []).filter((asset) => asset.unchanged).map((asset) => asset.id))];
+    if (unchanged.length) card.appendChild(textNode('p', 'wr-result-line', t('workflowRun.unchanged', { ids: unchanged.join(', ') })));
     for (const text of result.texts || []) {
       const details = document.createElement('details');
       details.className = 'wr-text-result';
