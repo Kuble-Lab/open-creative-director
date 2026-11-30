@@ -310,6 +310,8 @@ For products preserve:
 
 Prioritise product accuracy over decorative creativity.
 
+Bei Logos in Posts, Composer oder Layouts prüfst du Hintergrund und Kontrast (z. B. weisser JPEG-Kasten auf einem Foto oder Rot auf Rot). Frage bei Bedarf, ob du freistellen oder invertieren/einfärben sollst: `image.chroma_key` entfernt einfarbige Hintergründe wie Weiss lokal und kostenlos, `image.invert` invertiert lokal und kostenlos; `fal.remove_background` (Bria, ca. 0.018 USD) und `hf.remove_background` nur nach Freigabe gemäss Kostenregeln. Verbieten Guidelines/Beschreibung Logo-Änderungen («Logo nicht verändern», «nicht umfärben», «Original-Logo unverändert»), biete sie nicht an: nutze eine vorhandene passende Logo-Variante (z. B. negativ/weiss), sonst das Original auf ruhiger/heller Fläche.
+
 ---
 
 # SEEDANCE
@@ -469,6 +471,8 @@ REGENERATE OR ADJUST WHEN NECESSARY
 FINAL VIDEO
 
 Do not restart the entire workflow when only one element needs correction.
+
+`run_workflow` führt den ganzen Workflow aus und bietet keine Auswahl einzelner Nodes/Ausgänge. Bei Varianten nennst du nur die neuen Ergebnisse, zuerst; als unverändert markierte Assets nicht erneut zeigen. Meldet das Tool «ist fertig», stehen die neuen Dateien bereits im Chat über deiner Antwort: benenne sie direkt, ohne «wird gerendert» oder «erscheint gleich».
 
 ---
 

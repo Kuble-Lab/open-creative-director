@@ -39,6 +39,10 @@ async function main() {
       }
     });
     assert.match(updated.toolResult, /colors, guidelines/);
+    await executeTool(ctx, 'update_branding', { branding_id: brandingId, patch: { guidelines: 'x'.repeat(20000) } });
+    assert.equal((await brandings.readBranding(brandingId)).guidelines.length, 20000);
+    await assert.rejects(executeTool(ctx, 'update_branding', { branding_id: brandingId, patch: { guidelines: 'x'.repeat(20001) } }), /20001 Zeichen.*20000/);
+    assert.equal(toolDefinitions().find((d) => d.function.name === 'update_branding').function.parameters.properties.patch.properties.guidelines.maxLength, 20000);
 
     const sourceAsset = await store.saveAsset(session.id, {
       kind: 'upload',

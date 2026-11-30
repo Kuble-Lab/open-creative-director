@@ -28,10 +28,14 @@ async function main() {
     });
     assert.equal(branding.colors.length, 2);
 
+    const longRules = '😀'.repeat(20000);
+    assert.equal((await brandings.updateBranding(branding.id, { guidelines: longRules })).guidelines, longRules);
+    assert.ok([...await brandings.brandingSummary(branding.id)].length < 6000, 'long guidelines stay bounded in prompts');
     await assert.rejects(
-      brandings.updateBranding(branding.id, { guidelines: 'x'.repeat(8001) }),
-      /maximal 8000/
+      brandings.updateBranding(branding.id, { guidelines: 'x'.repeat(20001) }),
+      /guidelines ist 20001 Zeichen lang, erlaubt sind höchstens 20000.*verbindlichen Regeln/
     );
+    await brandings.updateBranding(branding.id, { guidelines: 'Logo mit viel Weissraum einsetzen.' });
     await assert.rejects(
       brandings.updateBranding(branding.id, {
         colors: Array.from({ length: 41 }, (_, index) => ({ hex: '#112233', name: `Farbe ${index}` }))
