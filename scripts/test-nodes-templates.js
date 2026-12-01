@@ -431,7 +431,7 @@ async function main() {
       // every param of every node is one of the node with a valid value (nothing is dropped by the import)
       for (const node of hudDoc.graph.nodes) {
         // The new cache-omitted switch is intentionally absent from the saved template; normalization supplies its exact default.
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, chorus_words: 'off' } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // Nano Banana 2.1 is set on the node of the character sheet and on every node of the pictures (the choice of the owner, not the default of the
@@ -472,7 +472,7 @@ async function main() {
       assert.deepEqual(hudNode('n3').params, { lyrics: '', method: 'auto', voices: 'auto' });
       // the form: the song, the idea, the figure, the style, the lyrics, the karaoke line, the beat effects (and the language of the graphics); the film
       // first, then the contact sheet, then the marked outputs
-      assert.deepEqual(hudDoc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n1.asset', 'n4.brief', 'n33.influencer', 'n4.figure', 'n4.theme', 'n3.lyrics', 'n17.karaoke', 'n17.effects', 'n4.hud_language', 'n31.model']);
+      assert.deepEqual(hudDoc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n1.asset', 'n4.brief', 'n33.influencer', 'n4.figure', 'n4.theme', 'n3.lyrics', 'n17.karaoke', 'n17.effects', 'n17.led_screen', 'n4.hud_language', 'n31.model']);
       assert.deepEqual(hudDoc.app.outputs.map((entry) => entry.node), ['n18', 'n19', 'n30', 'n20', 'n21', 'n22', 'n23', 'n24']);
       assert.deepEqual(hudNode('n30').params, { label: 'Brief' });
       const labelOf = (lang, node, param) => templates.resolveTemplate('music-video-hud', { lang }).app.inputs.find((entry) => entry.node === node && entry.param === param).label;
@@ -512,7 +512,7 @@ async function main() {
       const elevenDoc = byId['music-video-hud-elevenlabs'];
       const elevenNode = (id) => elevenDoc.graph.nodes.find((node) => node.id === id);
       for (const node of elevenDoc.graph.nodes) {
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, chorus_words: 'off' } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // the chain from the analysis to the film is the one of the first template, node by node (only the place on the canvas differs)
@@ -524,7 +524,7 @@ async function main() {
       assert.deepEqual(elevenNode('n1').params, { prompt: '', plan: '', length: 30, instrumental: false, model: 'music_v2_5' }, 'the song text sets the length of the music, with vocals');
       assert.match(elevenNode('n26').params.text, /deadpan, clipped spoken verses rising into euphoric sung choruses/, 'the voice of the default figure');
       assert.equal(elevenNode('n25').params.prompt, '', 'the idea is the one input only the person can give');
-      assert.deepEqual(elevenDoc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n28.length', 'n26.text', 'n33.influencer', 'n4.figure', 'n4.theme', 'n17.karaoke', 'n17.effects', 'n4.hud_language', 'n31.model']);
+      assert.deepEqual(elevenDoc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n28.length', 'n26.text', 'n33.influencer', 'n4.figure', 'n4.theme', 'n17.karaoke', 'n17.effects', 'n17.led_screen', 'n4.hud_language', 'n31.model']);
       assert.deepEqual(elevenDoc.app.outputs.map((entry) => entry.node), ['n18', 'n19', 'n29', 'n20', 'n21', 'n22', 'n23', 'n24']);
       for (const id of ['music-video-hud-elevenlabs', 'music-video-hud-suno']) {
         const effectsLabel = (lang) => templates.resolveTemplate(id, { lang }).app.inputs.find((entry) => entry.node === 'n17' && entry.param === 'effects').label;
@@ -606,7 +606,7 @@ async function main() {
       }
       assert.equal(nodeIn(doc, 'n4').params.brief, '', 'the idea comes through the edge');
       // the form: idea, singer, song, then the fields of the film; the lyrics stay optional (Suno may change words, the pack does not go to the times)
-      assert.deepEqual(doc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n26.text', 'n1.asset', 'n33.influencer', 'n4.figure', 'n4.theme', 'n3.lyrics', 'n17.karaoke', 'n17.effects', 'n4.hud_language', 'n31.model']);
+      assert.deepEqual(doc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n26.text', 'n1.asset', 'n33.influencer', 'n4.figure', 'n4.theme', 'n3.lyrics', 'n17.karaoke', 'n17.effects', 'n17.led_screen', 'n4.hud_language', 'n31.model']);
       assert.equal(doc.graph.edges.some((edge) => edge.to.node === 'n3' && edge.to.port === 'lyrics'), false, 'no edge brings the pack to the lyric times');
       assert.deepEqual(doc.app.outputs.map((entry) => entry.node), ['n18', 'n19', 'n29', 'n20', 'n21', 'n22', 'n23', 'n24']);
       // the hint of step 1 says what to do before step 2, and names the field of the song and the button of step 2 as the app view words them
@@ -669,7 +669,7 @@ async function main() {
       for (const node of base.graph.nodes.filter((entry) => entry.id !== 'n1')) assert.deepEqual([nodeIn(doc, node.id).type, nodeIn(doc, node.id).params], [node.type, node.params], node.id);
       // one take (one download credit), and the credit is allowed: the film cannot go on without the file
       assert.deepEqual(nodeIn(doc, 'n1').params, { pack: '', takes: 1, version: 1, allow_download_credit: true });
-      assert.deepEqual(doc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n26.text', 'n1.allow_download_credit', 'n33.influencer', 'n4.figure', 'n4.theme', 'n17.karaoke', 'n17.effects', 'n4.hud_language', 'n31.model'], 'no upload and no lyrics field');
+      assert.deepEqual(doc.app.inputs.map((entry) => `${entry.node}.${entry.param}`), ['n25.prompt', 'n26.text', 'n1.allow_download_credit', 'n33.influencer', 'n4.figure', 'n4.theme', 'n17.karaoke', 'n17.effects', 'n17.led_screen', 'n4.hud_language', 'n31.model'], 'no upload and no lyrics field');
       assert.deepEqual(doc.app.outputs.map((entry) => entry.node), ['n18', 'n19', 'n29', 'n32', 'n20', 'n21', 'n22', 'n23', 'n24']);
       const { rows: i18nRows } = require('../public/nodes/i18n-nodes');
       const stageNext = (lang, step) => i18nRows.find((row) => row[0] === 'nodes.app.stageNext')[{ de: 1, en: 2, es: 3 }[lang]].replace('{step}', String(step));

@@ -1051,6 +1051,11 @@
         "label": "Effects"
       },
       {
+        "node": "n17",
+        "param": "led_screen",
+        "label": "LED screen (dot grid as on a filmed LED wall)"
+      },
+      {
         "node": "n4",
         "param": "hud_language",
         "label": "Language of the graphics and the AI label"
@@ -1154,7 +1159,8 @@
       "node.n31": "Bildmodell",
       "app.input.n31.model": "Bildmodell",
       "node.n33": "Influencer",
-      "app.input.n33.influencer": "Influencer (ohne Auswahl: Feld Figur, Standard Claudia)"
+      "app.input.n33.influencer": "Influencer (ohne Auswahl: Feld Figur, Standard Claudia)",
+      "app.input.n17.led_screen": "LED-Raster (Punktraster wie eine abgefilmte LED-Wand)"
     },
     "es": {
       "name": "Videoclip en estilo HUD (canción de ElevenLabs)",
@@ -1207,7 +1213,8 @@
       "node.n31": "Modelo de imagen",
       "app.input.n31.model": "Modelo de imagen",
       "node.n33": "Influencer",
-      "app.input.n33.influencer": "Influencer (sin selección: campo Figura, por defecto Claudia)"
+      "app.input.n33.influencer": "Influencer (sin selección: campo Figura, por defecto Claudia)",
+      "app.input.n17.led_screen": "Pantalla LED (retícula de puntos como una pared LED filmada)"
     }
   }
 }

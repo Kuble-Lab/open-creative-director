@@ -1400,7 +1400,7 @@ async function testNode(binaries, group) {
   const portsOf = (list) => list.map((port) => [port.id, port.type, Boolean(port.required)]);
   assert.deepEqual(portsOf(def.inputs), [['video', 'video', true], ['audio', 'audio', true], ['graphics', 'text', true]]);
   assert.deepEqual(portsOf(def.outputs), [['video', 'video', false], ['sheet', 'image', false]]);
-  assert.deepEqual(real.normalizeParams(def, {}), { theme: 'auto', accent: '#3B82F6', karaoke: false, chorus_words: 'off', effects: 'strong', grain: 0.35, glitch: 0.6, variation: 0, endcard: true, quality: 'standard' });
+  assert.deepEqual(real.normalizeParams(def, {}), { theme: 'auto', accent: '#3B82F6', karaoke: false, chorus_words: 'off', effects: 'strong', grain: 0.35, glitch: 0.6, variation: 0, endcard: true, quality: 'standard', led_screen: 'off', led_size: 5, led_strength: 0.75 });
   // WP45, WP49: the beat effects, strong by default; off makes the film of before (scripts/test-music-video-hud-effects.js)
   assert.deepEqual(def.params.find((param) => param.id === 'effects').options, ['off', 'subtle', 'strong', 'wild']);
   assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { effects: 'wild' })), []);
