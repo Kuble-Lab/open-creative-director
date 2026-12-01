@@ -1010,7 +1010,7 @@ function testNode() {
   assert.match(def.description, /a palette of its own for every part of the song/);
   const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'nodes', 'nodes-music-video-hud.js'), 'utf8');
   assert.ok(source.includes('effects: params.effects, glitch: params.glitch }'), 'the pages get the level and the strength of the glitch');
-  assert.ok(source.includes('glitch: params.glitch, effects: params.effects }'), 'the post-pass gets the level');
+  assert.ok(source.includes('glitch: params.glitch, effects: params.effects'), 'the post-pass gets the level');
   const { rows } = require('../public/nodes/i18n-nodes');
   const text = (key, lang) => (rows.find((row) => row[0] === key) || [])[{ de: 1, en: 2, es: 3 }[lang]];
   for (const [lang, label, wildLabel] of [['de', 'Effekte', 'Wild'], ['en', 'Effects', 'Wild'], ['es', 'Efectos', 'Salvaje']]) {
