@@ -1144,6 +1144,11 @@
         "label": "Effects"
       },
       {
+        "node": "n17",
+        "param": "led_screen",
+        "label": "LED screen (dot grid as on a filmed LED wall)"
+      },
+      {
         "node": "n4",
         "param": "hud_language",
         "label": "Language of the graphics and the AI label"
@@ -1257,7 +1262,8 @@
       "app.input.n34.influencer": "Gast-Influencer",
       "app.input.n4.guest": "Gast-Identität (ohne gewählten Influencer)",
       "app.output.n36": "Figurenblatt Gast",
-      "node.n37": "Duett-Clips (zwei Singende)"
+      "node.n37": "Duett-Clips (zwei Singende)",
+      "app.input.n17.led_screen": "LED-Raster (Punktraster wie eine abgefilmte LED-Wand)"
     },
     "es": {
       "name": "Videoclip en estilo HUD (dueto con invitado)",
@@ -1315,7 +1321,8 @@
       "app.input.n34.influencer": "Influencer invitado",
       "app.input.n4.guest": "Identidad del invitado (sin influencer seleccionado)",
       "app.output.n36": "Hoja del personaje invitado",
-      "node.n37": "Clips de dueto (dos cantantes)"
+      "node.n37": "Clips de dueto (dos cantantes)",
+      "app.input.n17.led_screen": "Pantalla LED (retícula de puntos como una pared LED filmada)"
     }
   }
 }
