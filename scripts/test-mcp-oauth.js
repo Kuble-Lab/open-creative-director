@@ -188,7 +188,7 @@ async function roles(h, client) {
   r = await h.rpc(issued.access_token, 'tools/call', { name: 'run_workflow', arguments: { workflow_id: 'wf1', max_usd: 1 } });
   assert.equal(r.json.result.isError, true); check(/Higgsfield.*not available through agent access/.test(r.text));
   assert.equal((await h.request('/api/mcp/policy', { method: 'PUT', data: { participant: { ...DEFAULT_PARTICIPANT, defaultRunUsd: 0.25, maxRunUsd: 0.25, defaultMonthUsd: 1, maxMonthUsd: 1 } } })).status, 200);
-  r = await h.rpc(issued.access_token, 'tools/call', { name: 'estimate_run', arguments: { workflow_id: 'wf1' } }); check(r.text.includes('per run set for this key'));
+  r = await h.rpc(issued.access_token, 'tools/call', { name: 'estimate_run', arguments: { workflow_id: 'wf1' } }); check(!r.text.includes('per run set for this key'), 'legacy policy USD caps no longer block runs');
   const auth = h.mcp.oauth.tokens.authenticate(issued.access_token, RESOURCE); assert.equal(auth.key.maxRunUsd, 0.25); assert.equal(auth.key.maxMonthUsd, 1);
   const replaced = (await h.exchange(client, await h.code(client, { person: PARTICIPANT }))).json;
   assert.equal((await h.rpc(issued.access_token)).status, 401); assert.equal(h.keys.list({ owner: PARTICIPANT }).filter((k) => k.status === 'active').length, 1); checks++;

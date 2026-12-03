@@ -52,10 +52,6 @@ function testHelpers() {
   assert.equal(helpers.allowed({ active: true, isAdmin: false, role: 'participant' }), true);
   assert.equal(helpers.allowed({ active: true, isAdmin: false, role: 'guest' }), false);
   assert.equal(helpers.allowed({ active: true, isAdmin: false, role: 'anonymous' }), false);
-  assert.equal(helpers.effectiveLimitText(5, 1), '$1.00 wirksam (gespeichert: $5.00)');
-  assert.equal(helpers.effectiveLimitText(5, 5), '$5.00');
-  assert.equal(helpers.effectiveLimitText(5, undefined), '$5.00');
-  assert.equal(helpers.effectiveLimitText(5, 0), '$0.00 wirksam (gespeichert: $5.00)');
   const participant = { enabled: true, defaultRunUsd: 1, defaultMonthUsd: 5, maxRunUsd: 5, maxMonthUsd: 25, defaultExpiresInDays: 30, maxExpiresInDays: 90, keysPerOwner: 3 };
   const elements = Object.fromEntries(Object.entries(participant).map(([name, value]) => [name, { value: String(value), checked: value }]));
   assert.deepEqual(JSON.parse(JSON.stringify(helpers.policyValues({ elements }))), { participant });
@@ -119,10 +115,11 @@ function testWiring() {
   assert.match(source, /request\('GET', '\/api\/mcp\/policy'/);
   assert.match(source, /request\('PUT', '\/api\/mcp\/policy'/);
   assert.match(source, /isPolicyAdmin/);
-  assert.match(source, /effectiveMaxRunUsd/);
-  assert.match(source, /effectiveMaxMonthUsd/);
+  assert.doesNotMatch(source, /effectiveMaxRunUsd|effectiveMaxMonthUsd/, 'no key cost ceilings in the list');
   assert.match(source, /maxKeys: bounds\.keysPerOwner/);
-  assert.match(source, /const limit = Number\.isFinite\(key\.effectiveMaxMonthUsd\)/, 'monthly usage uses the effective ceiling');
+  assert.match(source, /fact\(tr\('mcp.monthUsed'\), fmt\(used\)\)/, 'monthly usage is shown without a cost ceiling');
+  assert.doesNotMatch(source, /mcpKeyRun|mcpKeyMonth|progressbar/, 'no limit inputs or limit-based usage bar');
+  assert.match(source, /tr\('mcp.budgetNote'\)/, 'each key explains the account budget');
   const ids = new Set([...index.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
   const wanted = [...source.matchAll(/document\.getElementById\('([^']+)'\)/g)].map((match) => match[1]);
   assert.deepEqual(wanted.filter((id) => !ids.has(id)), [], 'mcp-ui.js reads only ids that index.html has');

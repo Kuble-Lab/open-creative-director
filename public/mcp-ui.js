@@ -9,7 +9,7 @@
 //   OCMcp.close()
 //   OCMcp.rerender()    language change
 //
-// The dialog shows: the address of the endpoint (to copy), the keys of the person (admins: all keys) with right, limits,
+// The dialog shows: the address of the endpoint (to copy), the keys of the person (admins: all keys) with right,
 // usage this month, last use, expiry and "Revoke", the form "New key", the one-time display of a new key and a short
 // guide. The secret of a key exists only in the answer of the creation request: it is held in this file's memory until the
 // person closes the display, never written to storage, a log or the address bar. Everything that comes from the server is
@@ -223,11 +223,6 @@
     return Boolean(me && (!me.active || me.isAdmin));
   };
 
-  function effectiveLimitText(stored, effective) {
-    const value = Number.isFinite(effective) ? effective : stored;
-    return value < stored ? tr('mcp.effectiveLimit', { effective: fmt(value), stored: fmt(stored) }) : fmt(value);
-  }
-
   function policyValues(form) {
     const participant = { enabled: form.elements.enabled.checked };
     for (const [name] of POLICY_FIELDS) {
@@ -356,8 +351,6 @@
     const form = state.refs.form;
     if (!form || form.dataset.filled === 'true') return;
     const defaults = defaultsOf();
-    form.elements.maxRunUsd.value = String(defaults.maxRunUsd);
-    form.elements.maxMonthUsd.value = String(defaults.maxMonthUsd);
     form.elements.expiresInDays.value = String(defaults.expiresInDays);
     form.dataset.filled = 'true';
   }
@@ -460,25 +453,16 @@
     );
 
     const used = typeof key.monthUsedUsd === 'number' && Number.isFinite(key.monthUsedUsd) ? key.monthUsedUsd : null;
-    const limit = Number.isFinite(key.effectiveMaxMonthUsd) ? key.effectiveMaxMonthUsd : key.maxMonthUsd;
-    let usage = null;
-    if (used !== null) {
-      const fraction = limit > 0 ? Math.min(1, used / limit) : used > 0 ? 1 : 0;
-      const bar = h('span', { class: `mcp-bar${fraction >= 1 ? ' is-full' : fraction >= 0.85 ? ' is-high' : ''}`, role: 'progressbar', 'aria-label': tr('mcp.monthUsed'), 'aria-valuemin': '0', 'aria-valuemax': String(limit), 'aria-valuenow': String(Math.round(used * 100) / 100) }, h('span', { style: `width:${Math.round(fraction * 100)}%` }));
-      usage = [h('span', { text: tr('mcp.usedOf', { used: fmt(used), limit: fmt(limit) }) }), bar];
-    }
     const expires = key.status === 'active' ? formatDate(key.expiresAt) + ' · ' + (daysLeft(key.expiresAt) === 1 ? tr('mcp.dayLeftOne') : tr('mcp.daysLeft', { count: daysLeft(key.expiresAt) })) : formatDate(key.expiresAt);
     const facts = h(
       'dl',
       { class: 'mcp-facts' },
-      fact(tr('mcp.limitRun'), effectiveLimitText(key.maxRunUsd, key.effectiveMaxRunUsd)),
-      fact(tr('mcp.limitMonth'), effectiveLimitText(key.maxMonthUsd, key.effectiveMaxMonthUsd)),
-      usage ? fact(tr('mcp.monthUsed'), usage) : null,
+      used !== null ? fact(tr('mcp.monthUsed'), fmt(used)) : null,
       fact(tr('mcp.lastUsed'), key.lastUsedAt ? formatDate(key.lastUsedAt, { time: true }) : tr('mcp.neverUsed')),
       fact(tr(key.status === 'expired' ? 'mcp.expiredOn' : 'mcp.expires'), expires),
       key.status === 'revoked' && key.revokedAt ? fact(tr('mcp.revokedOn'), formatDate(key.revokedAt)) : null
     );
-    card.append(facts);
+    card.append(facts, h('p', { class: 'mcp-note', text: tr('mcp.budgetNote') }));
     if (status.id === 'owner') card.append(h('p', { class: 'mcp-note', text: tr('mcp.ownerInvalidHint') }));
     if (key.status === 'active') {
       const revoke = actionButton(tr('mcp.revoke'), { danger: true, title: tr('mcp.revokeHint') });
@@ -556,8 +540,6 @@
     const labels = {
       name: 'mcp.new.name',
       right: 'mcp.new.right',
-      maxRunUsd: 'mcp.new.limitRun',
-      maxMonthUsd: 'mcp.new.limitMonth',
       expiresInDays: 'mcp.new.expires'
     };
     for (const [field, key] of Object.entries(labels)) form.querySelector(`[data-field="${field}"] > span`).textContent = tr(key);
@@ -567,7 +549,7 @@
     select.options[0].textContent = tr('mcp.right.read');
     select.options[1].textContent = tr('mcp.right.start');
     form.querySelector('.mcp-right-hint').textContent = tr(select.value === 'start' ? 'mcp.new.rightStartHint' : 'mcp.new.rightReadHint');
-    form.querySelector('.mcp-limits-hint').textContent = tr('mcp.new.limitsHint', { maxRun: limits.maxRunUsd, maxMonth: limits.maxMonthUsd, maxDays: limits.maxExpiresInDays });
+    form.querySelector('.mcp-limits-hint').textContent = tr('mcp.new.limitsHint', { maxDays: limits.maxExpiresInDays });
     form.querySelector('button[type="submit"]').textContent = tr('mcp.new.create');
     for (const control of form.elements) control.disabled = state.loading || !state.data;
     const participant = state.data?.role === 'participant' || access()?.me()?.role === 'participant';
@@ -598,27 +580,13 @@
       form.elements.name.focus();
       return;
     }
-    const run = parseAmount(form.elements.maxRunUsd.value);
-    const month = parseAmount(form.elements.maxMonthUsd.value);
     const days = parseDays(form.elements.expiresInDays.value);
-    if (Number.isNaN(run) || (run !== null && run > limits.maxRunUsd)) {
-      feedback(errorText({ status: 400, code: 'INVALID_LIMIT' }, limits), { error: true });
-      form.elements.maxRunUsd.focus();
-      return;
-    }
-    if (Number.isNaN(month) || (month !== null && month > limits.maxMonthUsd)) {
-      feedback(errorText({ status: 400, code: 'INVALID_LIMIT' }, limits), { error: true });
-      form.elements.maxMonthUsd.focus();
-      return;
-    }
     if (Number.isNaN(days) || (days !== null && (days < 1 || days > limits.maxExpiresInDays))) {
       feedback(errorText({ status: 400, code: 'INVALID_EXPIRY' }, limits), { error: true });
       form.elements.expiresInDays.focus();
       return;
     }
     const body = { name, right: form.elements.right.value };
-    if (run !== null) body.maxRunUsd = run;
-    if (month !== null) body.maxMonthUsd = month;
     if (days !== null) body.expiresInDays = days;
     const submit = form.querySelector('button[type="submit"]');
     submit.disabled = true;
@@ -651,8 +619,6 @@
     const body = state.refs.body;
     const name = h('input', { id: 'mcpKeyName', name: 'name', class: 'settings-input', type: 'text', required: true, autocomplete: 'off', maxlength: String(DEFAULT_LIMITS.nameChars) });
     const right = h('select', { id: 'mcpKeyRight', name: 'right', class: 'settings-input' }, h('option', { value: 'read' }), h('option', { value: 'start' }));
-    const run = h('input', { id: 'mcpKeyRun', name: 'maxRunUsd', class: 'settings-input', type: 'text', inputmode: 'decimal', autocomplete: 'off' });
-    const month = h('input', { id: 'mcpKeyMonth', name: 'maxMonthUsd', class: 'settings-input', type: 'text', inputmode: 'decimal', autocomplete: 'off' });
     const days = h('input', { id: 'mcpKeyDays', name: 'expiresInDays', class: 'settings-input', type: 'text', inputmode: 'numeric', autocomplete: 'off' });
     const field = (id, control, extra) => h('label', { class: `render-node-field${extra ? ` ${extra}` : ''}`, for: control.id, dataset: { field: id } }, h('span'), control);
     const form = h(
@@ -662,8 +628,6 @@
       field('name', name, 'mcp-wide'),
       field('right', right, 'mcp-wide'),
       h('p', { class: 'settings-hint mcp-wide mcp-right-hint' }),
-      field('maxRunUsd', run),
-      field('maxMonthUsd', month),
       field('expiresInDays', days),
       h('p', { class: 'settings-hint mcp-wide mcp-limits-hint' }),
       h('div', { class: 'team-edit-actions mcp-wide' }, h('button', { type: 'submit', class: 'branding-manager-action primary' }))
@@ -765,5 +729,5 @@
     });
   }
 
-  global.OCMcp = { attach, open, close, rerender, helpers: { parseAmount, parseDays, claudeCommand, errorText, allowed, daysLeft, effectiveLimitText, policyValues } };
+  global.OCMcp = { attach, open, close, rerender, helpers: { parseAmount, parseDays, claudeCommand, errorText, allowed, daysLeft, policyValues } };
 })(window);
