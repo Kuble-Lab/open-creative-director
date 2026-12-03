@@ -170,6 +170,12 @@ stop before creating a run or reserving participant budget (HTTP 409). Otherwise
 the cutter's executor or reserving its step; downstream nodes are skipped. Upstream work needed to discover the timeline
 can already have run and incurred costs; the gate does not undo that work or a run-level budget reservation made for it.
 
+When the gate stops a running run (clips made in this run), the run does **not** fail: the cutter is `skipped` with code
+`TIMELINE_REVIEW_OPEN` and its counts, the run ends `completed` with `reviewStop: { nodeId, open, total }` (record and
+`run_finished` event). The node view says the clips are saved and opens the timeline; agents get `review_stop` from `get_run`.
+The next run takes the clips from the cache and only cuts. The run is not held open while it waits: a waiting run would lock
+the workflow, and approvals and per-clip remakes are refused while a run is active.
+
 The registry declares `review` with `cacheExclude: true`; `cacheParams` excludes it at **all** values. Its `omitWhenAbsent`
 metadata makes `normalizeParams` leave the param out of saved graphs and templates that do not set it; `effectiveParams` applies the declared
 `off` default for execution. `paramDefaults` lists it like every other param, so a node added in the node view starts with `review: 'off'`.

@@ -51,9 +51,13 @@ async function main() {
     await f.service.setReviews(viewer, f.id, 'cut', { kind: 'clip', status: 'approved' });
     await f.edit((graph) => { graph.nodes.find((node) => node.id === 'source').params.token = 'replacement'; });
     record = await f.run();
-    assert.equal(record.nodes.cut.status, 'error');
+    // the fresh clips are kept and the run stops in front of the cut without failing: the timeline is where it goes on
+    assert.equal(record.status, 'completed');
+    assert.ok(!record.error);
+    assert.equal(record.nodes.cut.status, 'skipped');
     assert.equal(record.nodes.cut.code, 'TIMELINE_REVIEW_OPEN');
     assert.deepEqual(record.nodes.cut.data, { open: 2, total: 2 });
+    assert.deepEqual(record.reviewStop, { nodeId: 'cut', open: 2, total: 2 });
     assert.equal(record.nodes.down.status, 'skipped');
     assert.equal(record.accounting.bookedUsd, 0);
     assert.equal(record.accounting.reservedUsd, 0);
