@@ -490,7 +490,35 @@ async function storage() {
   assert.equal(clientIp({ socket: { remoteAddress: '203.0.113.5' }, headers: { 'x-real-ip': 'fake' } }), '203.0.113.5');
   assert.equal(clientIp({ socket: { remoteAddress: '::ffff:127.0.0.1' }, headers: { 'x-forwarded-for': 'spoofed, actual' } }), 'actual'); checks++;
 }
+function consentBudgets() {
+  const { consentPage } = require('../lib/mcp/oauth-consent');
+  const { accountHasBudget } = require('../lib/budget');
+  for (const lang of ['de', 'en', 'es']) {
+    for (const viewer of [
+      { active: true, admin: true, email: ADMIN },
+      { active: true, kind: 'internal', email: 'one@staff.example' },
+      { active: false },
+      { active: true, kind: 'participant', email: PARTICIPANT }
+    ]) {
+      let html;
+      const hasBudget = accountHasBudget(viewer);
+      const res = { set() { return this; }, type() { return this; }, send(value) { html = value; } };
+      consentPage({ req: { headers: {} }, res, client: { name: 'Client' }, params: { lang, redirect_uri: REDIRECT },
+        csrf: 'test', email: viewer.email || 'lokal', action: '/oauth/authorize', scopes: 'mcp:read mcp:start',
+        settings: { accountHasBudget: hasBudget, role: viewer.kind || 'admin', defaults: { maxRunUsd: 2, maxMonthUsd: 20, expiresInDays: 90 } } });
+      assert.equal(html.includes('2 USD'), !hasBudget, `${lang}: per-run limit only without an account budget`);
+      assert.equal(html.includes('20 USD'), !hasBudget, `${lang}: monthly limit only without an account budget`);
+      assert.ok(html.includes('90'));
+    }
+  }
+}
 async function main() {
+  consentBudgets();
+  if (process.argv.includes('--consent-budgets')) {
+    console.log('OAuth consent budgets: ok');
+    console.log('test-mcp-oauth.js: ok');
+    return;
+  }
   const logs = [], originals = {};
   for (const level of ['log', 'warn', 'error', 'info']) { originals[level] = console[level]; console[level] = (...args) => logs.push(args.join(' ')); }
   try {

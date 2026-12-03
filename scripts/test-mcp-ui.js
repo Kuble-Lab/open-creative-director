@@ -118,8 +118,12 @@ function testWiring() {
   assert.doesNotMatch(source, /effectiveMaxRunUsd|effectiveMaxMonthUsd/, 'no key cost ceilings in the list');
   assert.match(source, /maxKeys: bounds\.keysPerOwner/);
   assert.match(source, /fact\(tr\('mcp.monthUsed'\), fmt\(used\)\)/, 'monthly usage is shown without a cost ceiling');
-  assert.doesNotMatch(source, /mcpKeyRun|mcpKeyMonth|progressbar/, 'no limit inputs or limit-based usage bar');
-  assert.match(source, /tr\('mcp.budgetNote'\)/, 'each key explains the account budget');
+  assert.match(source, /mcpKeyRun/);
+  assert.match(source, /mcpKeyMonth/);
+  assert.match(source, /state.data\?\.accountHasBudget === true/, 'creation fields follow the viewer budget flag');
+  assert.match(source, /key.accountHasBudget !== true/, 'list and editing follow the owner budget flag');
+  assert.match(source, /request\('PATCH'/, 'limits can be edited');
+  assert.match(source, /'mcp.budgetNote'/, 'each key explains the account budget');
   const ids = new Set([...index.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
   const wanted = [...source.matchAll(/document\.getElementById\('([^']+)'\)/g)].map((match) => match[1]);
   assert.deepEqual(wanted.filter((id) => !ids.has(id)), [], 'mcp-ui.js reads only ids that index.html has');

@@ -179,6 +179,26 @@ async function main() {
     await credits.engine.start('w', { maxUsd: 0 });
     assert.equal((await credits.engine.whenFinished('w', 'r')).accounting.financiallyComplete, true, 'credit billing is separate from USD');
 
+    // An unknown price starts below the ceiling. Its actual charge stops the next unknown step,
+    // including at equality, before another provider execution. Free downstream steps may continue.
+    for (const [amount, unit] of [[1, 'usd'], [1.2, 'usd'], [1, 'credits']]) {
+      const unknown = fixture({ price: null, execute: async () => ({ variants: [{ text: textValue('booked') }], cost: { usd: amount } }) });
+      if (unit === 'credits') {
+        unknown.registry.get('test.paid').cost.unit = 'credits';
+        unknown.registry.get('test.paid').cost.estimate = () => 2;
+      }
+      unknown.workflow.graph.edges.push({ id: 'sequence', from: { node: 'n0', port: 'text' }, to: { node: 'n1', port: 'input' } });
+      const waiting = nextApproval(unknown);
+      await unknown.engine.start('w', { maxUsd: 1, requireKnownPrices: false, stopAtUsdLimit: true });
+      assert.equal((await waiting).requiredUsd, amount);
+      assert.deepEqual(unknown.calls, ['n0']);
+      assert.equal((await unknown.store.readRun()).status, 'awaiting_approval');
+      await unknown.engine.resume('w', 'r', { maxUsd: 3, requireKnownPrices: false });
+      const done = await unknown.engine.whenFinished('w', 'r');
+      assert.equal(done.status, 'completed');
+      assert.equal(done.accounting.bookedUsd, amount * 2);
+    }
+
     const serviceFixture = fixture({ count: 1 });
     const { createRunService } = require('../lib/nodes/run-service');
     const service = createRunService({ engine: serviceFixture.engine, store: serviceFixture.store,
@@ -217,10 +237,10 @@ async function main() {
         const accounting = createAccounting({ budget: { spentByKey: async () => 100 }, loadJobs: async () => [] });
         const tools = createWorkflowTools({ service, accounting });
         const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, {
-          viewer: { active: false }, key: { id: 'k0000000000000001', name: 'Legacy', right: 'start', maxRunUsd: 0, maxMonthUsd: 0 }, publicBase: 'https://example.test'
+          viewer: { active: false }, key: { id: 'k0000000000000001', name: 'Legacy', right: 'start', maxRunUsd: 5, maxMonthUsd: 1000 }, publicBase: 'https://example.test'
         });
         const estimate = await call('estimate_run', { workflow_id: 'w' });
-        assert.equal(estimate.agent.can_start, true, 'legacy key limits never block');
+        assert.equal(estimate.agent.can_start, true, 'unknown prices may start below the key limits');
         assert.equal(estimate.estimate_usd, scenario.usd);
         assert.equal(estimate.unknown_price_steps.length, scenario.unknown);
         if (scenario.unknown) assert.match(estimate.price_note, /provider's price/);
@@ -231,14 +251,14 @@ async function main() {
           converted.totals.usd = scenario.usd;
           const participantTools = createWorkflowTools({ service: { ...service, estimate: async () => converted }, accounting });
           const result = await participantTools.find((tool) => tool.name === 'estimate_run').handler({ workflow_id: 'w' }, {
-            viewer: { active: true, identified: true, kind: 'participant' }, key: { id: 'participant', right: 'start' }
+            viewer: { active: true, identified: true, kind: 'participant', email: 'participant@example.com' }, key: { id: 'participant', right: 'start' }
           });
           assert.equal(result.estimate_usd, scenario.usd, 'participant credits already in USD are never counted twice');
         }
         if (scenario.usd) await assert.rejects(call('run_workflow', { workflow_id: 'w', max_usd: 0.49 }),
           (err) => err.details.codes.includes('OVER_MAX_USD'));
-        const run = await call('run_workflow', { workflow_id: 'w', max_usd: scenario.usd });
-        assert.equal(request.maxUsd, scenario.usd);
+        const run = await call('run_workflow', { workflow_id: 'w', max_usd: scenario.usd || 2 });
+        assert.equal(request.maxUsd, scenario.usd || 2);
         assert.equal(request.maxCredits, scenario.unit === 'credits' ? scenario.price || 0 : 0);
         assert.equal(request.maxUnknownNodes, scenario.unknown);
         assert.equal(request.requireKnownPrices, scenario.unknown === 0);
@@ -267,7 +287,7 @@ async function main() {
       }
     }
 
-    // Resuming uses the same account budget even above the old key's run/month ceilings.
+    // Resuming an unbudgeted run stays within its key limits.
     {
       const f = fixture({ execute: async () => ({ variants: [{ text: textValue('overrun') }], cost: { usd: 1.5 } }) });
       f.workflow.graph.edges.push({ id: 'sequence', from: { node: 'n0', port: 'text' }, to: { node: 'n1', port: 'input' } });
@@ -275,7 +295,7 @@ async function main() {
       const accounting = createAccounting({ budget: { spentByKey: async () => 0 }, loadJobs: async () => [] });
       const tools = createWorkflowTools({ service, accounting });
       const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, {
-        viewer: { active: false }, key: { id: 'k0000000000000002', name: 'Legacy', right: 'start', maxRunUsd: 0, maxMonthUsd: 0 }, publicBase: 'https://example.test'
+        viewer: { active: false }, key: { id: 'k0000000000000002', name: 'Legacy', right: 'start', maxRunUsd: 5, maxMonthUsd: 1000 }, publicBase: 'https://example.test'
       });
       const waiting = nextApproval(f);
       const run = await call('run_workflow', { workflow_id: 'w', max_usd: 2 });

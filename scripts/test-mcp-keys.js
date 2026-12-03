@@ -38,6 +38,9 @@ async function main() {
     assert.notEqual(other.secret.slice(7, 20), secret.slice(7, 20));
     assert.match(created.key.id, /^k[0-9a-f]{16}$/);
     assert.equal(created.key.name, 'Claude Code', 'blanks are tidied');
+    assert.equal(created.key.accountHasBudget, false);
+    assert.equal(store.settingsFor(viewerFor(ALICE)).accountHasBudget, false);
+    assert.equal(store.settingsFor({ active: true, kind: 'participant', email: BOB }).accountHasBudget, true);
 
     /* ----- only the hash is stored ----- */
 

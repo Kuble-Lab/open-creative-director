@@ -5,7 +5,7 @@
 // contacted, nothing is paid); a fetch guard refuses everything except localhost.
 //
 //   R  rights: a read key sees and can use only the reading tools, a start key all of them; visibility is the person's
-//   L  run_workflow: max_usd, account budget, unknown prices, legacy limits without enforcement, Higgsfield,
+//   L  run_workflow: max_usd, account budget, unknown prices, key limits for accounts without budgets, Higgsfield,
 //      two runs at a time (also when asked at once), reservations and journal usage
 //   U  upload_asset: base64 up to 15 MB, one-time link (once, expired, too large, wrong type, revoked key), SVG becomes a PNG
 //   F  result links: valid, expired, another file, changed token, no login needed
@@ -59,7 +59,139 @@ async function waitFor(predicate, label, timeoutMs = 8000) {
 const node = (id, type, params = {}, x = 0, y = 0) => ({ id, type, typeVersion: 1, x, y, params });
 const edge = (id, from, fromPort, to, toPort) => ({ id, from: { node: from, port: fromPort }, to: { node: to, port: toPort } });
 
+// agent-unbudgeted-cap: isolate key ceilings from account budgets and provider calls.
+async function agentUnbudgetedCap(iso) {
+  const { createWorkflowTools } = iso.load('lib/mcp/workflow-tools');
+  const { createAccounting, monthStartMs } = iso.load('lib/mcp/accounting');
+  const costs = iso.load('lib/costs');
+  const budget = iso.load('lib/budget');
+  // The index sums actual journal costs irrespective of price estimates, for local users too.
+  const file = path.join(iso.root, 'unbudgeted-costs.jsonl');
+  const index = budget.createCostIndex({ file });
+  const journalBudget = budget.createBudget({ index });
+  const journalAccounting = createAccounting({ budget: journalBudget, loadJobs: async () => [] });
+  for (const [user, cost] of [['lokal', 0.4], [ADMIN, 0.6], [STAFF1, 0.5]]) {
+    await costs.recordCost({ ts: new Date().toISOString(), sessionId: 's', type: 'brain', model: 'unknown-price', user, cost,
+      keyId: 'k0000000000000009', keyName: 'Unknown price' }, file);
+  }
+  assert.equal(await journalBudget.spentByKey('k0000000000000009', monthStartMs()), 1.5);
+  assert.deepEqual(await journalAccounting.monthUsage('k0000000000000009'), { spentUsd: 1.5, reservedUsd: 0 });
+  for (const viewer of [
+    { active: true, identified: true, admin: true, email: ADMIN },
+    { active: true, identified: true, kind: 'internal', email: STAFF1 },
+    { active: false },
+    { active: true, identified: true, kind: 'participant', email: 'student@example.com' }
+  ]) {
+    const keyStore = iso.load('lib/mcp/keys').createKeyStore({
+      file: path.join(iso.root, `cap-keys-${viewer.email || 'local'}.json`), viewerFor: () => viewer, isBlocked: () => false
+    });
+    const owner = viewer.email || 'lokal';
+    const created = keyStore.create({ owner, right: 'start', name: 'Limits', maxRunUsd: 1.75, maxMonthUsd: 9 });
+    assert.equal(created.key.maxRunUsd, 1.75);
+    assert.equal(created.key.maxMonthUsd, 9);
+    const changed = keyStore.update(created.key.id, { maxRunUsd: 1.25, maxMonthUsd: 8.5 });
+    assert.equal(changed.maxRunUsd, 1.25);
+    assert.equal(changed.maxMonthUsd, 8.5);
+    assert.throws(() => keyStore.update(created.key.id, { maxRunUsd: -1 }), { code: 'INVALID_LIMIT' });
+    assert.throws(() => keyStore.create({ owner, right: 'start', name: 'Invalid', maxMonthUsd: 10001 }), { code: 'INVALID_LIMIT' });
+    const hasBudget = budget.accountHasBudget(viewer);
+    assert.equal(await budget.status(viewer) !== null, hasBudget);
+    assert.equal(created.key.accountHasBudget, hasBudget);
+    const defaults = keyStore.create({ owner, right: 'start', name: 'Defaults' });
+    if (!hasBudget) {
+      assert.equal(defaults.key.maxRunUsd, 2);
+      assert.equal(defaults.key.maxMonthUsd, 20);
+      const ceiling = keyStore.create({ owner, right: 'start', name: 'Upper bounds', maxRunUsd: 1000, maxMonthUsd: 10000 });
+      assert.equal(ceiling.key.maxRunUsd, 1000);
+      assert.equal(ceiling.key.maxMonthUsd, 10000);
+    }
+    let spent = 0, estimate = 0.5, unknown = false, blocker = null, request, resumed;
+    let sequence = 0;
+    const accounting = createAccounting({ budget: { spentByKey: async () => spent }, loadJobs: async () => [] });
+    const key = { id: 'k0000000000000001', name: 'Cap test', right: 'start', maxRunUsd: 2, maxMonthUsd: 5 };
+    const context = { viewer, key, publicBase: 'http://localhost' };
+    const plan = () => ({ workflowId: 'w', name: 'Cap', rev: 1, valid: true, paid: true, mode: 'all', targets: [],
+      totals: { usd: estimate, credits: 0, usdKnown: !unknown, unknownNodes: unknown ? 1 : 0, runSteps: 1, cachedSteps: 0 },
+      steps: [{ nodeId: 'n', label: 'Paid', type: 'test', runs: true, paid: true, usd: unknown ? null : estimate }],
+      blockers: blocker ? [{ code: blocker, message: 'Account budget blocks this run' }] : [] });
+    const service = { registry: { get: () => ({ paid: true, cost: { unit: 'usd' } }) }, estimate: async () => plan(),
+      start: async (_viewer, _id, args) => { request = args; return { ...plan(), runId: `run${++sequence}` }; },
+      waitForRun: () => new Promise(() => {}),
+      status: async () => ({ status: 'awaiting_approval', workflowId: 'w', maxUsd: 0.5, approval: { requiredUsd: 1 } }),
+      resume: async (_viewer, id, args) => { resumed = args; return { runId: id, workflowId: 'w', status: 'running' }; } };
+    const tools = createWorkflowTools({ service, accounting });
+    const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, context);
+    const start = (max_usd = 10) => call('run_workflow', { workflow_id: 'w', max_usd });
+    const rejects = (fn, code) => assert.rejects(fn, (err) => err.details.codes.includes(code));
+    const summary = await call('estimate_run', { workflow_id: 'w' });
+    assert.equal(summary.agent.max_run_usd, hasBudget ? undefined : 2);
+    assert.equal(summary.agent.month_limit_usd, hasBudget ? undefined : 5);
+    estimate = 3;
+    if (!hasBudget) await rejects(start, 'OVER_RUN_LIMIT');
+    else { const run = await start(); assert.equal(request.maxUsd, 10); await accounting.end(run.run_id); }
+    estimate = 0.5;
+    spent = 4;
+    accounting.begin(key.id, 'other', 0.75);
+    if (!hasBudget) await rejects(start, 'OVER_MONTH_LIMIT');
+    else { const run = await start(); await accounting.end(run.run_id); }
+    await accounting.end('other');
+    spent = 0;
+    // Each of the three inputs is the minimum once.
+    for (const [accepted, used, reserved, expected] of [[0.75, 0, 0, 0.75], [10, 0, 0, 2], [10, 3, 1, 1]]) {
+      spent = used;
+      if (reserved) accounting.begin(key.id, 'other', reserved);
+      const run = await start(accepted);
+      assert.equal(request.maxUsd, hasBudget ? accepted : expected);
+      assert.equal(accounting.reservationFor(run.run_id).usd, hasBudget ? estimate : expected);
+      assert.equal(request.stopAtUsdLimit, hasBudget ? undefined : true);
+      await accounting.end(run.run_id);
+      if (reserved) await accounting.end('other');
+    }
+    spent = 0;
+    unknown = true;
+    estimate = 0;
+    const run = await start(1);
+    assert.equal(request.requireKnownPrices, false, 'unknown prices may start');
+    assert.equal(request.maxUnknownNodes, 1);
+    await accounting.end(run.run_id);
+    if (!hasBudget) {
+      spent = 5;
+      const empty = await start(1);
+      assert.equal(request.maxUsd, 0, 'an exhausted monthly allowance never becomes negative');
+      await accounting.end(empty.run_id);
+      spent = 6;
+      await rejects(start, 'OVER_MONTH_LIMIT');
+      spent = 0;
+    }
+    // The same key's paused run cannot escape its run/month ceilings.
+    accounting.begin(key.id, 'paused', 0.5, 'paused', { reservationUsd: 0.5 });
+    const resume = (max_usd) => call('resume_run', { run_id: 'paused', max_usd });
+    if (!hasBudget) {
+      await rejects(() => resume(3), 'OVER_RUN_LIMIT');
+      spent = 4;
+      await rejects(() => resume(1.5), 'OVER_MONTH_LIMIT');
+      spent = 0;
+      await resume(1.5);
+      assert.equal(resumed.requireKnownPrices, false);
+    } else {
+      await resume(10);
+      assert.equal(resumed.maxUsd, 10, 'the account budget is the only budget for participants');
+      for (const code of ['BUDGET_EXHAUSTED', 'BUDGET_INSUFFICIENT', 'BUDGET_JOBS_OPEN']) {
+        blocker = code;
+        await rejects(start, code);
+      }
+    }
+  }
+}
+
 async function main() {
+  if (process.argv.includes('--agent-unbudgeted-cap')) {
+    const iso = await createIsolatedApp({ active: false, loadServer: false });
+    try { await agentUnbudgetedCap(iso); } finally { await iso.cleanup(); }
+    console.log('agent-unbudgeted-cap: ok');
+    console.log('test-mcp-tools.js: ok');
+    return;
+  }
   const guard = guardFetch();
   const iso = await createIsolatedApp({
     env: {
@@ -72,6 +204,7 @@ async function main() {
       ELEVENLABS_API_KEY: ''
     }
   });
+  await agentUnbudgetedCap(iso);
   await iso.listen();
   assert.notEqual(iso.port, 3111);
   const holder = { server: null };
@@ -438,9 +571,9 @@ async function run(iso, holder) {
   assert.equal(estimate.paid, true);
   assert.deepEqual(estimate.paid_steps.map((step) => [step.type, step.estimate_usd]), [['t.paid', 0.5]]);
   assert.equal(estimate.agent.can_start, false, 'a read key cannot start, estimate or not');
-  assert.equal(estimate.agent.max_run_usd, undefined);
-  assert.equal(estimate.agent.month_limit_usd, undefined);
-  assert.match(estimate.agent.budget_note, /budget of the account/);
+  assert.equal(estimate.agent.max_run_usd, 2);
+  assert.equal(estimate.agent.month_limit_usd, 20);
+  assert.match(estimate.agent.budget_note, /has no budget/);
   assert.equal(estimate.agent.suggested_max_usd, 0.5);
   const startEstimate = await ok(starter.secret, 'estimate_run', { workflow_id: payA.id, max_usd: 0.3 });
   assert.equal(startEstimate.agent.can_start, false);
@@ -466,16 +599,17 @@ async function run(iso, holder) {
   // a foreign workflow, a missing one
   await refused(starter.secret, 'run_workflow', { workflow_id: foreignPrivate.id, max_usd: 5 }, /Not found/);
 
-  // max_usd still blocks; legacy per-key limits do not.
+  // max_usd and limits for accounts without a budget both block.
   const paidBefore = calls.paid;
   const over = await refused(starter.secret, 'run_workflow', { workflow_id: payA.id, max_usd: 0.3 }, /more than the max_usd of \$0\.30/);
   assert.match(over, /Nothing was charged/);
   const tight = makeKey({ name: 'Eng', right: 'start', maxRunUsd: 0.3, maxMonthUsd: 20 });
   secrets.push(tight.secret);
-  assert.equal((await ok(tight.secret, 'estimate_run', { workflow_id: payA.id })).agent.can_start, true);
-  // max_usd remains authoritative even with a low legacy key limit.
+  assert.equal((await ok(tight.secret, 'estimate_run', { workflow_id: payA.id })).agent.can_start, false);
+  await refused(tight.secret, 'run_workflow', { workflow_id: payA.id, max_usd: 1 }, /per run/);
+  // max_usd remains authoritative alongside the key limit.
   const both = await refused(tight.secret, 'run_workflow', { workflow_id: payA.id, max_usd: 0.1 }, /max_usd/);
-  assert.doesNotMatch(both, /per run/);
+  assert.match(both, /per run/);
 
   // unknown costs, Higgsfield
   const unknownCopy = await ok(starter.secret, 'create_from_template', { template_id: 'paid-unknown', inputs: { Text: 'hi' } });
@@ -503,8 +637,9 @@ async function run(iso, holder) {
   assert.equal(calls.paid, paidBefore);
   assert.equal(calls.hf, 0);
   assert.equal(calls.unknown, 1);
+  keys.update(tight.id, { maxRunUsd: 2 });
   const tightRun = await ok(tight.secret, 'run_workflow', { workflow_id: payA.id, max_usd: 5 });
-  assert.equal(serviceStarts.at(-1).maxUsd, 5, 'the old key ceiling does not clamp max_usd');
+  assert.equal(serviceStarts.at(-1).maxUsd, 2, 'the key ceiling clamps max_usd');
   assert.equal((await finish(tight.secret, tightRun.run_id)).status, 'completed');
 
   // With a USD rate per Higgsfield credit, agent access prices the credits in USD and starts the run within the limits
@@ -550,7 +685,7 @@ async function run(iso, holder) {
         assert.equal(plan.unknown_price_steps.length, priced ? 0 : 1);
         if (priced) await refused(starter.secret, 'run_workflow', { workflow_id: flow.id, max_usd: 0.99 }, /more than the max_usd/);
         else assert.match(plan.unknown_price_steps[0].note, /priced in credits, no USD rate set/);
-        const started = await ok(starter.secret, 'run_workflow', { workflow_id: flow.id, max_usd: priced ? 1 : 0 });
+        const started = await ok(starter.secret, 'run_workflow', { workflow_id: flow.id, max_usd: priced ? 1 : 0.25 });
         assert.equal(serviceStarts.at(-1).maxCredits, 4);
         assert.equal(engineStarts.at(-1).requireKnownPrices, priced, 'known prices are required only without unknown steps, as in the app');
         assert.equal((await finish(starter.secret, started.run_id)).status, 'completed');
@@ -624,21 +759,19 @@ async function run(iso, holder) {
   assert.ok(Math.abs(m1done.cost_usd - 0.4) < 1e-9);
   await waitFor(async () => (await budgetLib.spentByKey(monthly.id)) > 0.39, 'the cost of the key in the journal');
   await waitFor(() => mcp.accounting.reservedUsd(monthly.id) === 0, 'the reservation of the finished run to end');
-  const m2 = await ok(monthly.secret, 'run_workflow', { workflow_id: (await fresh()).id, max_usd: 0.5 });
-  assert.equal((await finish(monthly.secret, m2.run_id)).status, 'completed');
-  await waitFor(async () => (await budgetLib.spentByKey(monthly.id)) > 0.79, 'journal keeps booking above the old monthly limit');
+  await refused(monthly.secret, 'run_workflow', { workflow_id: (await fresh()).id, max_usd: 0.5 }, /per month/);
   // booked costs and reservations together: a free run is not blocked by the month
   assert.equal((await ok(monthly.secret, 'run_workflow', { workflow_id: free.id, max_usd: 0 })).status, 'running');
-  // Reservations remain visible above the legacy monthly limit.
+  // Reservations count against the monthly limit.
   const reservedKey = makeKey({ name: 'Reservierung', right: 'start', maxRunUsd: 5, maxMonthUsd: 0.8 });
   secrets.push(reservedKey.secret);
   openGate();
   const r1 = await ok(reservedKey.secret, 'run_workflow', { workflow_id: (await fresh()).id, max_usd: 0.5 });
-  const r2 = await ok(reservedKey.secret, 'run_workflow', { workflow_id: (await fresh()).id, max_usd: 0.5 });
-  assert.equal((await mcp.accounting.monthUsage(reservedKey.id)).reservedUsd, 1);
+  await refused(reservedKey.secret, 'run_workflow', { workflow_id: (await fresh()).id, max_usd: 0.5 }, /per month/);
+  assert.equal((await mcp.accounting.monthUsage(reservedKey.id)).reservedUsd, 0.5);
   gate.current.release();
   await finish(reservedKey.secret, r1.run_id);
-  await finish(reservedKey.secret, r2.run_id);
+
   gate.current = null;
 
   // the budget error of the service is told as a sentence (the budget of a person is checked by the service)
@@ -949,6 +1082,8 @@ async function run(iso, holder) {
   // the month usage per key as the settings page asks for it
   const settingsPage = await api('/api/mcp/keys', { as: STAFF1 });
   assert.equal(settingsPage.status, 200);
+  assert.equal(settingsPage.body.accountHasBudget, false);
+  assert.ok(settingsPage.body.keys.every((key) => key.accountHasBudget === false));
   const starterShown = settingsPage.body.keys.find((entry) => entry.id === starter.id);
   assert.ok(starterShown.monthUsedUsd >= 0.4 - 1e-9, `month usage ${starterShown.monthUsedUsd}`);
   assert.equal(settingsPage.body.keys.find((entry) => entry.id === reader.id).monthUsedUsd, 0);
@@ -1276,7 +1411,8 @@ async function run(iso, holder) {
   await refused(starter.secret, 'run_workflow', { ...nodeArgs, max_usd: 0.4 }, /more than the max_usd/);
   const tinyPartial = makeKey({ name: 'Partial limit', right: 'start', maxRunUsd: 0.2 });
   secrets.push(tinyPartial.secret);
-  assert.equal((await ok(tinyPartial.secret, 'estimate_run', nodeArgs)).agent.can_start, true);
+  assert.equal((await ok(tinyPartial.secret, 'estimate_run', nodeArgs)).agent.can_start, false);
+  keys.update(tinyPartial.id, { maxRunUsd: 2 });
   await refused(starter.secret, 'run_workflow', { ...nodeArgs, node_ids: ['missing'], max_usd: 1 }, /unknown node missing/);
   await refused(reader.secret, 'estimate_run', { ...nodeArgs, node_ids: ['missing'] }, /unknown node missing/);
   assert.equal((await wfStore.listRuns(partial.id)).length, 0);
@@ -1400,7 +1536,10 @@ async function run(iso, holder) {
   await refused(reader.secret, 'resume_run', { run_id: pausedRun.run_id, max_usd: 1.1 }, /may only read/);
   assert.equal((await ok(resumeKey.secret, 'get_run', { run_id: pausedRun.run_id })).status, 'awaiting_approval');
   assert.equal((await mcp.accounting.monthUsage(resumeKey.id)).reservedUsd, 0.5);
-  // The higher ceiling exceeds both legacy key limits and replaces the old hold.
+  // Key limits also protect resumed runs, and the approved ceiling replaces the old hold.
+  await refused(resumeKey.secret, 'resume_run', { run_id: pausedRun.run_id, max_usd: 2.5 }, /per run/);
+  await refused(resumeKey.secret, 'resume_run', { run_id: pausedRun.run_id, max_usd: 1.3 }, /per month/);
+  keys.update(resumeKey.id, { maxRunUsd: 5, maxMonthUsd: 10 });
   openGate();
   const resumedRun = await ok(resumeKey.secret, 'resume_run', { run_id: pausedRun.run_id, max_usd: 2.5 });
   assert.equal(resumedRun.status, 'running');

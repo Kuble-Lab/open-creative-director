@@ -351,6 +351,8 @@
     const form = state.refs.form;
     if (!form || form.dataset.filled === 'true') return;
     const defaults = defaultsOf();
+    form.elements.maxRunUsd.value = String(defaults.maxRunUsd);
+    form.elements.maxMonthUsd.value = String(defaults.maxMonthUsd);
     form.elements.expiresInDays.value = String(defaults.expiresInDays);
     form.dataset.filled = 'true';
   }
@@ -457,14 +459,17 @@
     const facts = h(
       'dl',
       { class: 'mcp-facts' },
+      key.accountHasBudget !== true ? fact(tr('mcp.limitRun'), fmt(key.maxRunUsd)) : null,
+      key.accountHasBudget !== true ? fact(tr('mcp.limitMonth'), fmt(key.maxMonthUsd)) : null,
       used !== null ? fact(tr('mcp.monthUsed'), fmt(used)) : null,
       fact(tr('mcp.lastUsed'), key.lastUsedAt ? formatDate(key.lastUsedAt, { time: true }) : tr('mcp.neverUsed')),
       fact(tr(key.status === 'expired' ? 'mcp.expiredOn' : 'mcp.expires'), expires),
       key.status === 'revoked' && key.revokedAt ? fact(tr('mcp.revokedOn'), formatDate(key.revokedAt)) : null
     );
-    card.append(facts, h('p', { class: 'mcp-note', text: tr('mcp.budgetNote') }));
+    card.append(facts, h('p', { class: 'mcp-note', text: tr(key.accountHasBudget === true ? 'mcp.budgetNote' : 'mcp.keyLimitsNote') }));
     if (status.id === 'owner') card.append(h('p', { class: 'mcp-note', text: tr('mcp.ownerInvalidHint') }));
     if (key.status === 'active') {
+      if (key.accountHasBudget !== true) card.append(limitEditor(key));
       const revoke = actionButton(tr('mcp.revoke'), { danger: true, title: tr('mcp.revokeHint') });
       revoke.dataset.act = 'revoke';
       revoke.setAttribute('aria-label', tr('mcp.revokeNamed', { name: key.name }));
@@ -472,6 +477,42 @@
       card.append(h('div', { class: 'mcp-key-actions' }, revoke));
     }
     return card;
+  }
+
+  function limitEditor(key) {
+    const details = h('details', { class: 'mcp-key-edit' }, h('summary', { text: tr('mcp.editLimits') }));
+    const form = h('form', { class: 'render-node-form mcp-form', novalidate: true });
+    for (const [name, label] of [['maxRunUsd', 'mcp.limitRun'], ['maxMonthUsd', 'mcp.limitMonth']]) {
+      const id = `mcpEdit-${key.id}-${name}`;
+      form.append(h('label', { class: 'render-node-field', for: id }, h('span', { text: tr(label) }),
+        h('input', { id, name, class: 'settings-input', type: 'text', inputmode: 'decimal', value: String(key[name]), autocomplete: 'off' })));
+    }
+    const save = h('button', { type: 'submit', class: 'branding-manager-action primary', text: tr('mcp.saveLimits') });
+    form.append(save);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const patch = {};
+      for (const [name, max] of [['maxRunUsd', DEFAULT_LIMITS.maxRunUsd], ['maxMonthUsd', DEFAULT_LIMITS.maxMonthUsd]]) {
+        const value = parseAmount(form.elements[name].value);
+        if (value === null || !Number.isFinite(value) || value > max) {
+          feedback(errorText({ status: 400, code: 'INVALID_LIMIT' }, DEFAULT_LIMITS), { error: true });
+          form.elements[name].focus();
+          return;
+        }
+        patch[name] = value;
+      }
+      save.disabled = true;
+      try {
+        await request('PATCH', `/api/mcp/keys/${encodeURIComponent(key.id)}`, patch);
+        feedback(tr('mcp.limitsSaved'));
+        await load({ quiet: true });
+      } catch (error) {
+        feedback(errorText(error, DEFAULT_LIMITS), { error: true });
+        save.disabled = false;
+      }
+    });
+    details.append(form);
+    return details;
   }
 
   function renderList() {
@@ -540,6 +581,8 @@
     const labels = {
       name: 'mcp.new.name',
       right: 'mcp.new.right',
+      maxRunUsd: 'mcp.limitRun',
+      maxMonthUsd: 'mcp.limitMonth',
       expiresInDays: 'mcp.new.expires'
     };
     for (const [field, key] of Object.entries(labels)) form.querySelector(`[data-field="${field}"] > span`).textContent = tr(key);
@@ -552,6 +595,12 @@
     form.querySelector('.mcp-limits-hint').textContent = tr('mcp.new.limitsHint', { maxDays: limits.maxExpiresInDays });
     form.querySelector('button[type="submit"]').textContent = tr('mcp.new.create');
     for (const control of form.elements) control.disabled = state.loading || !state.data;
+    const hasBudget = state.data?.accountHasBudget === true;
+    for (const name of ['maxRunUsd', 'maxMonthUsd']) {
+      form.querySelector(`[data-field="${name}"]`).classList.toggle('hidden', hasBudget);
+      form.elements[name].disabled = state.loading || !state.data || hasBudget;
+    }
+    form.querySelector('.mcp-cost-hint').textContent = tr(hasBudget ? 'mcp.budgetNote' : 'mcp.keyLimitsNote');
     const participant = state.data?.role === 'participant' || access()?.me()?.role === 'participant';
     state.refs.teamBudget.classList.toggle('hidden', !participant);
     state.refs.teamBudget.textContent = tr('mcp.teamBudget', { maxKeys: limits.keysPerOwner });
@@ -587,6 +636,17 @@
       return;
     }
     const body = { name, right: form.elements.right.value };
+    if (state.data?.accountHasBudget !== true) {
+      for (const name of ['maxRunUsd', 'maxMonthUsd']) {
+        const value = parseAmount(form.elements[name].value);
+        if (Number.isNaN(value) || (value !== null && value > limits[name])) {
+          feedback(errorText({ status: 400, code: 'INVALID_LIMIT' }, limits), { error: true });
+          form.elements[name].focus();
+          return;
+        }
+        if (value !== null) body[name] = value;
+      }
+    }
     if (days !== null) body.expiresInDays = days;
     const submit = form.querySelector('button[type="submit"]');
     submit.disabled = true;
@@ -628,6 +688,9 @@
       field('name', name, 'mcp-wide'),
       field('right', right, 'mcp-wide'),
       h('p', { class: 'settings-hint mcp-wide mcp-right-hint' }),
+      field('maxRunUsd', h('input', { id: 'mcpKeyRun', name: 'maxRunUsd', class: 'settings-input', type: 'text', inputmode: 'decimal', autocomplete: 'off' })),
+      field('maxMonthUsd', h('input', { id: 'mcpKeyMonth', name: 'maxMonthUsd', class: 'settings-input', type: 'text', inputmode: 'decimal', autocomplete: 'off' })),
+      h('p', { class: 'settings-hint mcp-wide mcp-cost-hint' }),
       field('expiresInDays', days),
       h('p', { class: 'settings-hint mcp-wide mcp-limits-hint' }),
       h('div', { class: 'team-edit-actions mcp-wide' }, h('button', { type: 'submit', class: 'branding-manager-action primary' }))
