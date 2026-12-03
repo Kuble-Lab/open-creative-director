@@ -1991,7 +1991,8 @@ app.post('/api/influencers/:id/duplicate', async (req, res) => {
   const id = requireInfluencerId(req, res);
   if (!id) return;
   try {
-    res.status(201).json(await influencers.duplicateInfluencer(id, { viewer: access.viewerOf(req), consent: req.body?.consent }));
+    res.status(201).json(await influencers.duplicateInfluencer(id, { viewer: access.viewerOf(req), consent: req.body?.consent,
+      ...(req.body?.for ? { forEmail: String(req.body.for) } : {}) }));
   } catch (err) { influencerError(res, err); }
 });
 
