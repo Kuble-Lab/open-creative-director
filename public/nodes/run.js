@@ -89,10 +89,10 @@
     if (typeof event.message === 'string' && event.message) next.message = event.message;
     else if (status !== 'error' && status !== 'skipped') delete next.message;
     // The stable error code of a failed node (nodes.issue.<code> shows its cause in the interface language).
-    if (status === 'error' && typeof event.code === 'string' && event.code) next.code = event.code;
+    if ((status === 'error' || (status === 'skipped' && event.code === 'TIMELINE_REVIEW_OPEN')) && typeof event.code === 'string' && event.code) next.code = event.code;
     else delete next.code;
     // The values of that cause (the suggestion of a refused music prompt, a line number …) for the translated text.
-    if (status === 'error' && next.code && event.data && typeof event.data === 'object' && !Array.isArray(event.data)) next.data = event.data;
+    if ((status === 'error' || status === 'skipped') && next.code && event.data && typeof event.data === 'object' && !Array.isArray(event.data)) next.data = event.data;
     else delete next.data;
     if (event.progress && isNumber(event.progress.done) && isNumber(event.progress.total)) next.progress = { done: event.progress.done, total: event.progress.total };
     else if (isFinal(status)) delete next.progress;
@@ -410,6 +410,8 @@
       warnings: issues.filter((issue) => issue.level !== 'error'),
       valid: plan ? plan.valid !== false : true,
       needsConfirm: paid.length > 0,
+      // paid steps that run although their result reaches no output node (a forgotten connection?)
+      unused: paid.filter((row) => nodes[row.nodeId] && nodes[row.nodeId].unused),
       // Participants: what is left of the budget ({ remainingUsd, estimateUsd, enough, code? }) and the nodes that
       // are not available for the account ([{ nodeId, feature }]). Both are absent for everybody else.
       budget: plan && plan.budget && typeof plan.budget === 'object' ? plan.budget : null,
@@ -486,6 +488,8 @@
 
   // Whether a plan may start without the question: a limit is set and the known total is not above it.
   function autoApproves(info, limit) {
+    // paid steps whose result reaches no output always ask: the person sees them before they cost money
+    if (info && Array.isArray(info.unused) && info.unused.length) return false;
     const cost = autoApprovalUsd(info);
     return cleanAutoLimit(limit) !== null && cost !== null && cost <= limit + 1e-9;
   }
@@ -540,7 +544,8 @@
     const runStatus = run && run.status;
     if (isActive(runStatus)) return { status: runStatus };
     if (runStatus === 'error' || runStatus === 'skipped' || runStatus === 'cancelled') {
-      return { status: runStatus, message: run.message || null, ...(runStatus === 'error' && run.code ? { code: run.code } : {}), ...(runStatus === 'error' && run.code && run.data ? { data: run.data } : {}) };
+      const coded = runStatus === 'error' || (runStatus === 'skipped' && run.code === 'TIMELINE_REVIEW_OPEN');
+      return { status: runStatus, message: run.message || null, ...(coded && run.code ? { code: run.code } : {}), ...(coded && run.code && run.data ? { data: run.data } : {}) };
     }
     const planStatus = planNode && planNode.status;
     if (planStatus === 'invalid') {
@@ -882,7 +887,12 @@
         slot.label = T('nodes.timeline.waiting');
         slot.tooltip = translated || '';
       }
-      if (status === 'skipped') slot.message = skippedText(shown.message);
+      if (status === 'skipped' && shown.code === 'TIMELINE_REVIEW_OPEN') {
+        // the run stopped in front of the cut: the clips wait for their review (not an error)
+        slot.label = T('nodes.timeline.waiting');
+        slot.message = ui.issueText({ code: shown.code, data: shown.data || {}, message: shown.message });
+        slot.fix = { id: 'timeline', label: T('nodes.timeline.open'), title: T('nodes.timeline.openHint'), icon: 'video' };
+      } else if (status === 'skipped') slot.message = skippedText(shown.message);
       if ((status === 'running' || status === 'waiting_job') && run && run.startedAt) slot.since = run.startedAt;
       if (isActive(status) && run && run.progress) slot.progress = run.progress;
       if (status === 'waiting_job' && run && !run.progress) slot.tooltip = T('nodes.statusHint.waiting_job');
@@ -1178,7 +1188,11 @@
       schedulePaint();
       const status = runState.status;
       if (event && event.type === 'run_finished') {
-        if (status === 'completed') ui.toast(T('nodes.run.toast.completed'));
+        if (status === 'completed' && event.reviewStop && event.reviewStop.nodeId) {
+          // the cut waits for the review of the clips this run made: the timeline opens where it goes on
+          ui.toast(T('nodes.run.toast.review'), { kind: 'warn', timeout: 9000 });
+          bus.emit('timeline:review', { nodeId: event.reviewStop.nodeId });
+        } else if (status === 'completed') ui.toast(T('nodes.run.toast.completed'));
         else if (status === 'failed') ui.toast(T('nodes.run.toast.failed'), { kind: 'error' });
         else if (status === 'cancelled') ui.toast(T('nodes.run.toast.cancelled'), { kind: 'warn' });
         else if (status === 'interrupted') ui.toast(T('nodes.run.toast.interrupted'), { kind: 'warn' });
@@ -1335,6 +1349,12 @@
     }
 
     // `all`: the question of "Run all again" (nothing is taken from the cache), with its own title and texts.
+    const unusedText = (rows) => {
+      const known = rows.filter((row) => isNumber(row.usd));
+      const amount = known.length ? costText({ usd: known.reduce((sum, row) => sum + row.usd, 0) }, { estimate: true }) : T('nodes.run.confirm.unknown');
+      return T('nodes.run.unused', { steps: rows.map((row) => row.title).join(', '), amount });
+    };
+
     async function confirmPaid(info, { all = false, resume = false, items = false } = {}) {
       const body = el('div', { class: 'nv-confirm' });
       body.append(el('p', { class: 'nv-confirm-intro', text: T(resume ? 'nodes.run.resumeIntro' : all ? 'nodes.run.confirmAll.intro' : 'nodes.run.previewIntro') }));
@@ -1366,6 +1386,7 @@
         list.append(item);
       }
       if (info.paid.length) body.append(list);
+      if (info.unused && info.unused.length) body.append(el('p', { class: 'nv-field-hint', text: unusedText(info.unused) }));
       for (const row of info.followup || []) {
         body.append(el('p', { class: 'nv-confirm-note', text: T('nodes.run.confirm.aiFollowup', {
           count: row.count, amount: row.usd === null ? T('nodes.run.confirm.unknown') : costText({ usd: row.usd }, { estimate: true })
