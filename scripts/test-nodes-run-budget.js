@@ -280,9 +280,44 @@ async function main() {
       const waiting = nextApproval(f);
       const run = await call('run_workflow', { workflow_id: 'w', max_usd: 2 });
       assert.equal((await waiting).requiredUsd, 2.5);
+      const resumeRequests = [];
+      const engineResume = f.engine.resume;
+      f.engine.resume = (workflowId, runId, request) => { resumeRequests.push(request); return engineResume.call(f.engine, workflowId, runId, request); };
       const resumed = await call('resume_run', { run_id: run.run_id, max_usd: 3 });
       assert.equal(resumed.max_usd, 3);
-      assert.equal((await f.engine.whenFinished('w', run.run_id)).status, 'completed');
+      assert.deepEqual(resumeRequests, [{ maxUsd: 3, requireKnownPrices: false }], 'an agent resume keeps unknown prices allowed');
+      const done = await f.engine.whenFinished('w', run.run_id);
+      assert.equal(done.status, 'completed');
+      assert.equal(done.requireKnownPrices, false);
+      f.engine.resume = engineResume;
+    }
+
+    // A resume through agent access does not re-arm the price guard: a later step without a known price still runs.
+    {
+      const actual = { n0: 1.5, n1: 1 };
+      const f = fixture({ count: 3, execute: async (ctx) => ({ variants: [{ text: textValue('step') }], cost: ctx.nodeId in actual ? { usd: actual[ctx.nodeId] } : {} }) });
+      f.registry.get('test.paid').cost.estimate = (_params, { nodeId }) => (nodeId === 'n2' ? null : 1);
+      f.workflow.graph.edges.push({ id: 's1', from: { node: 'n0', port: 'text' }, to: { node: 'n1', port: 'input' } },
+        { id: 's2', from: { node: 'n1', port: 'text' }, to: { node: 'n2', port: 'input' } });
+      const service = createRunService({ engine: f.engine, store: f.store, registry: f.registry, sessions: { isValidId: () => true } });
+      await assert.rejects(service.resume({ active: false }, 'r', { workflowId: 'w', requireKnownPrices: 'no' }), { code: 'INVALID_REQUEST' });
+      const accounting = createAccounting({ budget: { spentByKey: async () => 0 }, loadJobs: async () => [] });
+      const tools = createWorkflowTools({ service, accounting });
+      const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, {
+        viewer: { active: false }, key: { id: 'k0000000000000003', name: 'Agent', right: 'start' }, publicBase: 'https://example.test'
+      });
+      const approvals = [];
+      f.events.subscribe('w', (event) => { if (event.type === 'run_approval' && event.approval) approvals.push(event.approval); });
+      const waiting = nextApproval(f);
+      const run = await call('run_workflow', { workflow_id: 'w', max_usd: 2 });
+      const approval = await waiting;
+      assert.equal(approval.nodeId, 'n1');
+      assert.equal(approval.requiredUsd, 2.5);
+      await call('resume_run', { run_id: run.run_id, max_usd: 3 });
+      const done = await f.engine.whenFinished('w', run.run_id);
+      assert.equal(done.status, 'completed', 'the unpriced step after the resume does not pause the run');
+      assert.deepEqual(f.calls, ['n0', 'n1', 'n2']);
+      assert.equal(approvals.length, 1);
     }
 
     await assert.rejects(service.start({ active: false }, 'w', { maxUsd: 1, requireKnownPrices: 'false' }), { code: 'INVALID_REQUEST' });
