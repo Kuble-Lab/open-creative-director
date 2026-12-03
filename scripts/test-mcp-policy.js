@@ -1,6 +1,6 @@
 'use strict';
 
-// Offline policy storage and effective limits, including fresh reads and unreadable files.
+// Offline policy storage and legacy USD fields, including fresh access checks and unreadable files.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -51,12 +51,17 @@ async function main() {
     assert.equal(keys.authenticate(high.secret).key.storedMaxRunUsd, 100);
     assert.equal(keys.authenticate(high.secret).key.storedMaxMonthUsd, 200);
 
+    const starts = [];
     const service = {
       registry: { get: () => ({ category: 'text' }) },
       estimate: async () => ({ workflowId: 'wf-x', name: 'x', rev: 1, valid: true, paid: true, blockers: [], steps: [{ type: 'paid', paid: true, runs: true, usd: 0.5 }], totals: { usd: 0.5, credits: 0, unknownNodes: 0, usdKnown: true, runSteps: 1, cachedSteps: 0 } }),
-      start: async () => { throw new Error('must never start'); }
+      start: async (_viewer, workflowId, request) => {
+        starts.push(request);
+        return { runId: `run-${starts.length}`, workflowId, name: 'x', paid: true, totals: { usd: 0.5 } };
+      },
+      waitForRun: async () => ({ status: 'completed' })
     };
-    const accounting = { monthUsage: async () => ({ spentUsd: 0, reservedUsd: 0 }), activeCount: () => 0, serialize: (_id, fn) => fn() };
+    const accounting = { monthUsage: async () => ({ spentUsd: 0, reservedUsd: 0 }), activeCount: () => 0, serialize: (_id, fn) => fn(), begin() {}, end() {} };
     const tools = createWorkflowTools({ service, accounting });
     const estimate = tools.find((tool) => tool.name === 'estimate_run');
     const run = tools.find((tool) => tool.name === 'run_workflow');
@@ -64,21 +69,30 @@ async function main() {
     lower({ defaultRunUsd: 0.1, maxRunUsd: 0.3 });
     const runAuth = keys.authenticate(high.secret);
     const estimateRun = await estimate.handler({ workflow_id: 'wf-x' }, runAuth);
-    assert.equal(estimateRun.agent.max_run_usd, 0.3);
-    assert.equal(estimateRun.agent.can_start, false);
-    assert.match(estimateRun.agent.problems.join(' '), /limit of \$0\.30 per run/);
-    await assert.rejects(run.handler({ workflow_id: 'wf-x', max_usd: 10 }, runAuth), (err) => err.details.codes.includes('OVER_RUN_LIMIT'));
+    assert.equal(estimateRun.agent.max_run_usd, undefined);
+    assert.equal(estimateRun.agent.can_start, true);
+    assert.match(estimateRun.agent.budget_note, /budget of the account/);
+    await run.handler({ workflow_id: 'wf-x', max_usd: 10 }, runAuth);
+    assert.equal(starts.at(-1).maxUsd, 10);
     lower({ defaultMonthUsd: 0.1, maxMonthUsd: 0.3 });
     const monthAuth = keys.authenticate(high.secret);
     assert.equal(monthAuth.key.maxRunUsd, 5);
-    await assert.rejects(run.handler({ workflow_id: 'wf-x', max_usd: 10 }, monthAuth), (err) => err.details.codes.includes('OVER_MONTH_LIMIT'));
-    // Spent plus reserved amounts count against the current ceiling as well.
+    await run.handler({ workflow_id: 'wf-x', max_usd: 10 }, monthAuth);
+    assert.equal(starts.length, 2);
+    // Spent plus reserved amounts remain visible without enforcing the legacy ceiling.
     lower({ defaultMonthUsd: 0.1, maxMonthUsd: 1 });
     accounting.monthUsage = async () => ({ spentUsd: 0.3, reservedUsd: 0.3 });
-    await assert.rejects(run.handler({ workflow_id: 'wf-x', max_usd: 10 }, keys.authenticate(high.secret)), (err) => err.details.codes.includes('OVER_MONTH_LIMIT'));
+    const usage = await estimate.handler({ workflow_id: 'wf-x' }, keys.authenticate(high.secret));
+    assert.equal(usage.agent.can_start, true);
+    assert.equal(usage.agent.month_booked_usd, 0.3);
+    assert.equal(usage.agent.month_reserved_usd, 0.3);
+    await run.handler({ workflow_id: 'wf-x', max_usd: 10 }, keys.authenticate(high.secret));
+    assert.equal(starts.length, 3);
     lower({ defaultRunUsd: 0, defaultMonthUsd: 0, maxRunUsd: 0, maxMonthUsd: 0 });
     assert.equal(keys.authenticate(high.secret).key.maxRunUsd, 0, 'zero ceilings stay zero');
     assert.equal(keys.authenticate(high.secret).key.maxMonthUsd, 0);
+    await run.handler({ workflow_id: 'wf-x', max_usd: 10 }, keys.authenticate(high.secret));
+    assert.equal(starts.length, 4, 'zero legacy limits do not block paid runs');
     lower({ enabled: false });
     assert.equal(keys.authenticate(high.secret).reason, 'owner_invalid');
     assert.throws(() => keys.create({ name: 'disabled', owner: person.email, right: 'read' }), (err) => err.code === 'FORBIDDEN_FOR_ROLE');

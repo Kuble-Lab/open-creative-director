@@ -189,6 +189,104 @@ async function main() {
     assert.equal(serviced.requireKnownPrices, true);
     assert.equal((await service.status({ active: false }, 'r', { workflowId: 'w' })).accounting.financiallyComplete, true);
 
+    // MCP accepts unknown USD prices and credit prices through the real service/engine, without sockets.
+    // The service's default price guard above remains unchanged for app callers.
+    const { createWorkflowTools } = require('../lib/mcp/workflow-tools');
+    const { createAccounting } = require('../lib/mcp/accounting');
+    const settings = require('../lib/settings');
+    const originalPreference = settings.getPreference;
+    try {
+      for (const scenario of [
+        { unit: 'usd', price: null, rate: null, usd: 0, unknown: 1 },
+        { unit: 'credits', price: 2, rate: null, usd: 0, unknown: 1 },
+        { unit: 'credits', price: null, rate: 0.25, usd: 0, unknown: 1 },
+        { unit: 'credits', price: 2, rate: 0.25, usd: 0.5, unknown: 0 }
+      ]) {
+        settings.getPreference = (name) => name === 'magnificUsdPerCredit' ? scenario.rate : originalPreference(name);
+        const f = fixture({ count: 1, price: scenario.price });
+        if (scenario.unit === 'credits') {
+          f.registry.register({ ...f.registry.get('test.paid'), type: 'test.credit',
+            provider: 'magnific', category: 'magnific', cost: { unit: 'credits', estimate: () => scenario.price } });
+          f.workflow.graph.nodes[0].type = 'test.credit';
+        }
+        const service = createRunService({ engine: f.engine, store: f.store, registry: f.registry, sessions: { isValidId: () => true } });
+        if (scenario.unit === 'credits') assert.equal((await service.describeWorkflow({ active: false }, 'w')).usesHiggsfield, false);
+        let request;
+        const start = service.start;
+        service.start = (viewer, id, args) => { request = args; return start(viewer, id, args); };
+        const accounting = createAccounting({ budget: { spentByKey: async () => 100 }, loadJobs: async () => [] });
+        const tools = createWorkflowTools({ service, accounting });
+        const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, {
+          viewer: { active: false }, key: { id: 'k0000000000000001', name: 'Legacy', right: 'start', maxRunUsd: 0, maxMonthUsd: 0 }, publicBase: 'https://example.test'
+        });
+        const estimate = await call('estimate_run', { workflow_id: 'w' });
+        assert.equal(estimate.agent.can_start, true, 'legacy key limits never block');
+        assert.equal(estimate.estimate_usd, scenario.usd);
+        assert.equal(estimate.unknown_price_steps.length, scenario.unknown);
+        if (scenario.unknown) assert.match(estimate.price_note, /provider's price/);
+        if (scenario.unit === 'credits' && scenario.rate && scenario.unknown) assert.equal(estimate.unknown_price_steps[0].note, undefined, 'an unknown credit estimate is not a missing rate');
+        if (scenario.usd) {
+          const converted = await service.estimate({ active: false }, 'w');
+          converted.steps.find((step) => step.paid).usd = scenario.usd;
+          converted.totals.usd = scenario.usd;
+          const participantTools = createWorkflowTools({ service: { ...service, estimate: async () => converted }, accounting });
+          const result = await participantTools.find((tool) => tool.name === 'estimate_run').handler({ workflow_id: 'w' }, {
+            viewer: { active: true, identified: true, kind: 'participant' }, key: { id: 'participant', right: 'start' }
+          });
+          assert.equal(result.estimate_usd, scenario.usd, 'participant credits already in USD are never counted twice');
+        }
+        if (scenario.usd) await assert.rejects(call('run_workflow', { workflow_id: 'w', max_usd: 0.49 }),
+          (err) => err.details.codes.includes('OVER_MAX_USD'));
+        const run = await call('run_workflow', { workflow_id: 'w', max_usd: scenario.usd });
+        assert.equal(request.maxUsd, scenario.usd);
+        assert.equal(request.maxCredits, scenario.unit === 'credits' ? scenario.price || 0 : 0);
+        assert.equal(request.maxUnknownNodes, scenario.unknown);
+        assert.equal(request.requireKnownPrices, scenario.unknown === 0);
+        const done = await f.engine.whenFinished('w', run.run_id);
+        assert.equal(done.requireKnownPrices, scenario.unknown === 0);
+        assert.equal(done.status, 'completed', 'unknown prices do not pause for approval');
+      }
+    } finally { settings.getPreference = originalPreference; }
+    // Budget blockers are returned before service.start, with codes retained by the MCP protocol.
+    {
+      const f = fixture({ count: 1 });
+      const service = createRunService({ engine: f.engine, store: f.store, registry: f.registry, sessions: { isValidId: () => true } });
+      const estimate = service.estimate;
+      const accounting = createAccounting({ budget: { spentByKey: async () => 0 }, loadJobs: async () => [] });
+      const runTool = createWorkflowTools({ service, accounting }).find((tool) => tool.name === 'run_workflow');
+      const context = { viewer: { active: false }, key: { id: 'key', right: 'start' } };
+      const { createProtocol } = require('../lib/mcp/protocol');
+      const protocol = createProtocol({ tools: [runTool] });
+      for (const code of ['BUDGET_EXHAUSTED', 'BUDGET_INSUFFICIENT']) {
+        service.estimate = async (...args) => ({ ...await estimate(...args), blockers: [{ code, message: 'Budget is used up' }] });
+        const result = await protocol.handle({ message: { jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'run_workflow', arguments: { workflow_id: 'w', max_usd: 2 } } }, context });
+        assert.equal(result.json.result.isError, true);
+        assert.deepEqual(result.json.result.structuredContent.codes, [code]);
+        assert.deepEqual(f.calls, [], 'account budget blockers never reach execution');
+      }
+    }
+
+    // Resuming uses the same account budget even above the old key's run/month ceilings.
+    {
+      const f = fixture({ execute: async () => ({ variants: [{ text: textValue('overrun') }], cost: { usd: 1.5 } }) });
+      f.workflow.graph.edges.push({ id: 'sequence', from: { node: 'n0', port: 'text' }, to: { node: 'n1', port: 'input' } });
+      const service = createRunService({ engine: f.engine, store: f.store, registry: f.registry, sessions: { isValidId: () => true } });
+      const accounting = createAccounting({ budget: { spentByKey: async () => 0 }, loadJobs: async () => [] });
+      const tools = createWorkflowTools({ service, accounting });
+      const call = (name, args) => tools.find((tool) => tool.name === name).handler(args, {
+        viewer: { active: false }, key: { id: 'k0000000000000002', name: 'Legacy', right: 'start', maxRunUsd: 0, maxMonthUsd: 0 }, publicBase: 'https://example.test'
+      });
+      const waiting = nextApproval(f);
+      const run = await call('run_workflow', { workflow_id: 'w', max_usd: 2 });
+      assert.equal((await waiting).requiredUsd, 2.5);
+      const resumed = await call('resume_run', { run_id: run.run_id, max_usd: 3 });
+      assert.equal(resumed.max_usd, 3);
+      assert.equal((await f.engine.whenFinished('w', run.run_id)).status, 'completed');
+    }
+
+    await assert.rejects(service.start({ active: false }, 'w', { maxUsd: 1, requireKnownPrices: 'false' }), { code: 'INVALID_REQUEST' });
+
     const { registerNodeRoutes } = require('../lib/nodes/routes');
     const handlers = new Map();
     const app = Object.fromEntries(['get', 'post', 'put', 'patch', 'delete'].map((method) => [method, (path, fn) => handlers.set(method + ' ' + path, fn)]));
