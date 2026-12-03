@@ -195,6 +195,18 @@ async function moduleTests() {
   ids.add(adminCopy.id);
   assert.equal(adminCopy.owner, admin.email);
   assert.equal(adminCopy.consent.by, admin.email);
+  // an admin hands a private copy to another person: their owner, original name, not open, same images
+  const gift = await influencers.duplicateInfluencer(item.id, { viewer: admin, consent: true, forEmail: ' Carol@Example.test ' });
+  ids.add(gift.id);
+  assert.equal(gift.owner, 'carol@example.test');
+  assert.equal(gift.name, 'A'.repeat(60));
+  assert.equal(gift.open, false);
+  assert.equal(gift.consent.by, admin.email);
+  assert.equal(gift.images.length, 5);
+  assert.equal(await influencers.countOwnedBy('carol@example.test'), 1);
+  await assert.rejects(influencers.duplicateInfluencer(item.id, { viewer: alice, consent: true, forEmail: 'carol@example.test' }), code('INFLUENCER_FORBIDDEN'));
+  await assert.rejects(influencers.duplicateInfluencer(item.id, { viewer: admin, consent: true, forEmail: 'kein-mail' }), code('INFLUENCER_INVALID'));
+  await assert.rejects(influencers.duplicateInfluencer(item.id, { viewer: admin, forEmail: 'carol@example.test' }), code('INFLUENCER_CONSENT_REQUIRED'));
 
   const limitViewer = { ...alice, email: 'limit@example.test' };
   assert.equal(await influencers.countOwnedBy(limitViewer.email), 0);
@@ -366,6 +378,11 @@ async function apiTests() {
     assert.equal(duplicate.status, 201);
     ids.add(duplicate.body.id);
     assert.equal(duplicate.body.owner, guest.email);
+    assert.equal((await request(`/${id}/duplicate`, { method: 'POST', body: { consent: true, for: 'dave@example.test' } })).status, 403);
+    const handed = await request(`/${id}/duplicate`, { method: 'POST', body: { consent: true, for: 'dave@example.test' }, viewer: 'admin' });
+    assert.equal(handed.status, 201);
+    ids.add(handed.body.id);
+    assert.equal(handed.body.owner, 'dave@example.test');
     let upload = await request(`/${id}/images`, { method: 'POST', raw: png, filename: 'Portrait.PNG' });
     assert.equal(upload.status, 201);
     assert.deepEqual(upload.body.images, ['Portrait.png']);
