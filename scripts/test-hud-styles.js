@@ -66,10 +66,31 @@ async function main() {
     assert.equal(draft.base, 'news');
     assert.equal(draft.accent, '#112233');
     assert.equal(draft.vars['bg-page'], '#223344');
-    assert.equal(draft.vars['ink-white'], '#eeeeee');
+    assert.equal(draft.vars['ink-white'], '#EEEEEE');
     assert.equal(draft.fonts.display.branding, b.id);
     assert.equal(draft.warnings.length, 2);
     await rejects(() => styles.readStyle(draft.id), 'HUD_STYLE_NOT_FOUND');
+    // German roles as a real branding writes them; variants (hover, hell, Light-Mode, erhoeht, Semantik) never stand for a role.
+    // Two fonts that are each allowed but together exceed the limit: the second drops out with a warning.
+    const big = Buffer.alloc(Math.floor(custom.LIMITS.fonts * 0.6)); font.copy(big);
+    const g = await brandings.createBranding({ name: 'Marke DE', owner: owner.email }); brandingIds.push(g.id);
+    const gA = await brandings.saveBrandingAsset(g.id, { buffer: big, filename: 'a.ttf' });
+    const gB = await brandings.saveBrandingAsset(g.id, { buffer: big, filename: 'b.ttf' });
+    await brandings.updateBranding(g.id, { colors: [
+      { role: 'Seiten-Hintergrund', hex: '#05070C' }, { role: 'Karte erhoeht', hex: '#161B28' }, { role: 'Text gedaempft', hex: '#8892A6' },
+      { role: 'Text', hex: '#F2F4F8' }, { role: 'Primaer Hover', hex: '#4E7BFF' }, { role: 'Primaer', name: 'Kuble Blue', hex: '#2E5CFF' },
+      { role: 'Akzent hell', hex: '#F8C465' }, { role: 'Akzent', hex: '#EDAA3C' }, { role: 'Semantik', name: 'Fehler', hex: '#F2545B' }],
+      typography: [{ file: gA.file }, { file: gB.file }] });
+    const de = await styles.styleFromBranding(g.id, { viewer: owner });
+    assert.equal(de.accent, '#EDAA3C');
+    assert.equal(de.vars['bg-page'], '#05070C');
+    assert.equal(de.vars['ink-white'], '#F2F4F8');
+    assert.ok(de.fonts.display);
+    assert.equal(de.fonts.text, undefined);
+    assert.ok(de.warnings.some((w) => /b\.ttf/.test(w)), de.warnings.join(' | '));
+    const deKuble = await styles.styleFromBranding(g.id, { viewer: owner, base: 'kuble' });
+    assert.equal(deKuble.base, 'kuble');
+    assert.equal(deKuble.accent, '#2E5CFF');
     const fromBrand = await make(draft);
     assert.match((await styles.resolveStyle(fromBrand.id, { viewer: owner })).fonts.display.data, /^data:font\/ttf/);
     await rejects(() => styles.styleFromBranding(b.id, { viewer: other }), 'BRANDING_NOT_FOUND');

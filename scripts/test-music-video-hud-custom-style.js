@@ -191,11 +191,19 @@ const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const standard = graphicsLib.prepareGraphics(input, { theme: 'news' }).graphics;
 assert.equal(hash(page(standard, { effects: 'off', karaoke: true })), 'c8228444b95849d93e2205a690c0d7204b8c4d90f73a84a9f9cd1843c2b348ea');
 assert.equal(hash(page(standard, { effects: 'strong', karaoke: true })), 'e1a777fc6243092dca19b2db88ea2f9050a51221fed14442487d88452e19c2a2');
-const padded = Buffer.alloc(custom.LIMITS.font);
+const padded = Buffer.alloc(Math.floor(custom.LIMITS.fonts / 2));
 fontBytes.copy(padded);
 const largeFont = { ...font, data: `data:font/ttf;base64,${padded.toString('base64')}` };
-// Fonts and the logo travel once (in the style sheet), not again in the page data: two fonts at their limit still fit the page.
-const bigPage = page(prepare(seed('hud', { fonts: { display: largeFont, text: largeFont } })));
+const pngOf = (size) => { const b = Buffer.alloc(size); Buffer.from(raster.split(',')[1], 'base64').copy(b); return `data:image/png;base64,${b.toString('base64')}`; };
+// Fonts and the logo travel once (in the style sheet), not again in the page data. A style that uses the whole page budget
+// (fonts at their combined limit, a logo and custom CSS for the rest) still fits the page of the largest built-in base.
+const encoded = (n) => Math.ceil(n / 3) * 4;
+const logoSize = 30 * 1024 - 3;
+const budgetCss = '.x{color:red}'.padEnd(custom.LIMITS.page - encoded(custom.LIMITS.fonts - (custom.LIMITS.fonts % 2)) - encoded(logoSize + 3), ' ');
+const full = { fonts: { display: largeFont, text: largeFont }, logo: { data: pngOf(logoSize), position: 'tr' } };
+const bigPage = page(prepare(seed('zine', { ...full, extraCss: budgetCss })));
+// a little more is refused
+invalid(() => check({ ...full, extraCss: budgetCss + ' '.repeat(16) }, 'zine'));
 assert.ok(Buffer.byteLength(bigPage) < composition.MAX_HTML_BYTES);
 assert.ok(!/__HUD_DATA=[^\n]*data:font/.test(bigPage), 'no font data in the page data');
 console.log('test-music-video-hud-custom-style.js: ok');

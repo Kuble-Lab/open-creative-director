@@ -1,10 +1,10 @@
 # HUD-Stile: API-Vertrag
 
-Alle Routen verwenden die Anmeldung und den Viewer der Branding-API. Ein fremder Stil wird als nicht gefunden behandelt. Ohne Benutzerverwaltung gilt der lokale Modus. JSON-Antworten sind direkte Objekte, ohne zusätzliche `style`-Hülle.
+Alle Routen verwenden die Anmeldung und den Viewer der Branding-API. Ein fremder Stil wird als nicht gefunden behandelt. Ohne Benutzerverwaltung gilt der lokale Modus. Gespeicherte Stile und Branding-Entwürfe sind direkte Objekte; Briefing-Ergebnisse verwenden die unten beschriebene `style`-Hülle.
 
 | Methode / Pfad unter `/api/hud-styles` | Eingabe | Antwort |
 | --- | --- | --- |
-| `GET /` | – | `200 { builtins: [...], styles: [...] }` |
+| `GET /` | – | `200 { builtins: [...], styles: [...], briefing: { available, juice, models, defaultModel } }` |
 | `GET /:id` | – | `200` gespeicherter Stil mit `editable` |
 | `POST /` | JSON-Stil ohne vertrauenswürdige ID/Besitzangabe | `201` gespeicherter Stil |
 | `PATCH /:id` | partielle Felder; enthaltene Objekte werden vollständig ersetzt | `200` gespeicherter Stil |
@@ -14,6 +14,8 @@ Alle Routen verwenden die Anmeldung und den Viewer der Branding-API. Ein fremder
 | `GET /:id/assets/:file` | reiner Dateiname | `200` Dateibytes mit MIME-Type, `private, no-store` und `nosniff` |
 | `DELETE /:id/assets/:file` | reiner Dateiname | `200 { ok: true }`; referenzierte Dateien zuerst aus dem Stil entfernen |
 | `POST /from-branding` | `{ branding, base? }`, Basis standardmässig `news` | `200` ungespeicherter Stil plus `warnings: string[]` |
+| `POST /briefing/estimate` | `{ useJuice?, model?, textLength?: 0..2000 }` (Standard 2000; alternativ `text`) | `200 { usd, parts: [{ kind: 'juice', usd }, { kind: 'brain', usd }] }` |
+| `POST /from-briefing` | `{ text, image?, sessionId?, base?: 'auto' oder Basis, model?, useJuice?, maxUsd }` | `200 { style, warnings, costUsd, juice: { used, generationId? } }`, ungespeichert |
 | `POST /preview` | `{ style, time?: 0..8, format?: 'html'\|'png' }`, Standard: 0 und HTML | `200 text/html` oder `200 image/png` |
 
 `builtins[]`: `{ id, label, base, accent, hasFrame, vars: string[], colors: { [name]: defaultValue }, slots, glitches: string[], post }`. `colors` enthält die Vorgaben für erlaubte Variablen, einschliesslich Logo-Grösse und -Abstand. `post` enthält `glitch`, `grain`, `vignette` und `bloom`. Das HTML der Basis wird durch `frameHtml: null` übernommen; es ist kein editierbarer Builtin-Stil.
@@ -28,6 +30,14 @@ HTML-Vorschauen in einem `sandbox="allow-scripts"`-iframe öffnen. Zeitsteuerung
 
 PNG nutzt lokales Headless-Chromium (Timeout 20 Sekunden, 1920×1080, temporäres Profil). `HUD_PREVIEW_CHROME` überschreibt die Suche; ein leerer oder nicht existierender Pfad deaktiviert sie. Ohne verwendbares Chromium: `501 { code: 'HUD_PREVIEW_UNAVAILABLE', error }`, anschliessend kann der Editor HTML anzeigen. Vorschauen sind kostenlos, auf 20 pro Minute und Person begrenzt; darüber `429 HUD_PREVIEW_RATE_LIMIT`.
 
-Fehler: `{ code, error, errors?: string[] }`. `HUD_STYLE_NOT_FOUND` und `BRANDING_NOT_FOUND`: 404; `HUD_STYLE_FORBIDDEN`: 403; `HUD_STYLE_INVALID` mit `errors`: 400; `HUD_STYLE_LIMIT`: 409. Ein Nicht-Admin darf höchstens zehn eigene Stile halten. Rasterlogo bis 512 KB; TTF/OTF bis 400 KB pro Schrift, zusammen 800 KB pro Schnappschuss; CSS und Rahmen je 64 KB; Schnappschuss 2 MB. Ein Stil hat höchstens 20 separat hochgeladene Asset-Dateien. Assets werden anhand von Endung, Magic Bytes und bei Schriften zusätzlich lesbaren Metriken geprüft.
+Fehler: `{ code, error, errors?: string[] }`. `HUD_STYLE_NOT_FOUND` und `BRANDING_NOT_FOUND`: 404; `HUD_STYLE_FORBIDDEN`: 403; `HUD_STYLE_INVALID` mit `errors`: 400; `HUD_STYLE_LIMIT`: 409. Ein Nicht-Admin darf höchstens zehn eigene Stile halten. Rasterlogo bis 512 KB; TTF/OTF bis 1 MB pro Schrift, zusammen 1.5 MB pro Schnappschuss; CSS und Rahmen je 64 KB; Schnappschuss 2 MB. Ein Stil hat höchstens 20 separat hochgeladene Asset-Dateien. Assets werden anhand von Endung, Magic Bytes und bei Schriften zusätzlich lesbaren Metriken geprüft.
 
 MCP: `list_hud_styles {}` liefert `{ builtins, styles }` (eigene Summaries zusätzlich mit `slots`); `get_hud_style { style_id }` liefert Builtin-Informationen oder einen sichtbaren gespeicherten Stil mit `editable`. Beide Tools sind nur lesend. Es werden keine Data-URLs ausgegeben, Assets sind Dateinamen. Node-Parameter und Schnappschussverhalten: [HUD-Agentenleitfaden](agent-guide/hud-music-video.md).
+
+## Briefing-Vertrag
+
+`text`: 10–2000 Zeichen, Label daraus bis 48 Zeichen; `source: 'briefing'`. `image`: PNG/JPEG/WebP bis 8 MB als Data-URL, `{ dataUrl }`, `{ data }`, `{ assetId, sessionId }` oder Asset-ID mit `sessionId` im Request. Keine Bild-URLs; Asset-Zugriff wird geprüft. `base` ist standardmässig `auto`; `model` folgt dem HUD-Planer-Standard und den persönlichen Brain-Rechten. Juice-1 (eine Variante) läuft standardmässig nur mit Schlüssel und Node-Zugriff. Ohne Juice bleibt das Sprachmodell; OpenRouter ist erforderlich. Modelle ohne Preis in der HUD-Preistabelle können vorerst nicht geschätzt oder gestartet werden.
+
+`maxUsd` muss eine endliche Zahl mindestens in Höhe der aktuellen Schätzung sein. Andernfalls: `409 { code: 'COST_APPROVAL_REQUIRED', error, estimate: { usd, parts } }`, ohne Generierung. Die Schätzung gilt für bis zu zwei Brain-Aufrufe. Nach `/me` werden erhöhte Juice-Preise erneut geprüft und die Budgetreservierung angepasst. Tatsächliche Anbieterbeträge werden gebucht; fehlende Beträge werden als geschätzt gekennzeichnet. Eine Schätzung ist keine garantierte Preisobergrenze. Fehler nach bezahlter Arbeit enthalten `costUsd`. Budgetfehler: `402` mit bestehendem Budget-Code und Budgetdaten. Nicht verfügbare Schlüssel/Zugänge/Schätzpreise: `503 HUD_STYLE_BRIEFING_UNAVAILABLE`; verbotenes Modell: `403 HUD_STYLE_FORBIDDEN`.
+
+Pro Person höchstens fünf Entwurfsanfragen pro Minute, danach `429 HUD_STYLE_BRIEFING_RATE_LIMIT` mit `Retry-After` (auch fehlgeschlagene Entwurfsanfragen zählen). Abbruch/Verbindungsende signalisiert Juice und OpenRouter den Abbruch; schon angefallene Kosten bleiben gebucht und die Budgetreservierung wird freigegeben. Die Schätzung startet keine bezahlte Generierung.

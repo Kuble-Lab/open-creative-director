@@ -4060,7 +4060,7 @@
     ["nodes.hudStyles.reset", "Zurücksetzen", "Reset", "Restablecer"],
     ["nodes.hudStyles.resetTitle", "{name} auf den Wert der Basis zurücksetzen", "Reset {name} to the value of the base", "Restablecer {name} al valor de la base"],
     ["nodes.hudStyles.fonts", "Schriften", "Fonts", "Fuentes"],
-    ["nodes.hudStyles.fontsHint", "Nur .ttf oder .otf: Der Renderer misst die Schrift, damit Texte ins Bild passen, und kann WOFF nicht lesen. Höchstens 400 KB pro Datei.", "Only .ttf or .otf: the renderer measures the font so that texts fit the frame, and cannot read WOFF. At most 400 KB per file.", "Solo .ttf u .otf: el renderizador mide la fuente para que los textos quepan en la imagen y no puede leer WOFF. Máximo 400 KB por archivo."],
+    ["nodes.hudStyles.fontsHint", "Nur .ttf oder .otf: Der Renderer misst die Schrift, damit Texte ins Bild passen, und kann WOFF nicht lesen. Höchstens 1 MB pro Datei.", "Only .ttf or .otf: the renderer measures the font so that texts fit the frame, and cannot read WOFF. At most 1 MB per file.", "Solo .ttf u .otf: el renderizador mide la fuente para que los textos quepan en la imagen y no puede leer WOFF. Máximo 1 MB por archivo."],
     ["nodes.hudStyles.fontDisplay", "Display-Schrift (Titel)", "Display font (titles)", "Fuente display (títulos)"],
     ["nodes.hudStyles.fontText", "Text-Schrift", "Text font", "Fuente de texto"],
     ["nodes.hudStyles.fontDefault", "Schrift der Basis", "Font of the base", "Fuente de la base"],
