@@ -22,6 +22,10 @@
   const PREVIEW_DELAY = 600;
   const FRAME_WIDTH = 1920;
   const FRAME_HEIGHT = 1080;
+  const BRIEF_MIN = 10;
+  const BRIEF_MAX = 2000;
+  const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+  const IMAGE_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
   const enc = encodeURIComponent;
 
   // 'png' until the server answers 501 (no Chromium) once; from then on the iframe, for the rest of the page's life.
@@ -43,12 +47,19 @@
     error.status = res.status;
     error.code = payload ? payload.code : undefined;
     error.errors = payload && Array.isArray(payload.errors) ? payload.errors.map(String) : [];
+    // what a paid request adds: the estimate to approve (409), what was spent before it failed, the budget, the wait (429)
+    if (payload && payload.estimate && typeof payload.estimate === 'object') error.estimate = payload.estimate;
+    for (const name of ['costUsd', 'estimateUsd', 'remainingUsd']) if (payload && typeof payload[name] === 'number' && Number.isFinite(payload[name])) error[name] = payload[name];
+    const wait = res.headers && typeof res.headers.get === 'function' ? Number(res.headers.get('Retry-After')) : NaN;
+    if (Number.isFinite(wait) && wait > 0) error.retryAfter = Math.ceil(wait);
     return error;
   }
 
   // as: 'json' | 'text' | 'blob'. Errors carry status, code and errors (the messages of a refused style).
-  async function call(method, path, body, as = 'json') {
-    const init = { method, headers: {} };
+  // extra: { signal (an AbortSignal), headers }.
+  async function call(method, path, body, as = 'json', extra = {}) {
+    const init = { method, headers: { ...(extra.headers || {}) } };
+    if (extra.signal) init.signal = extra.signal;
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -120,14 +131,66 @@
     };
   }
 
+  // briefing: the server can write a style from a briefing for this person; juice: with a draft of Juice before it;
+  // models: the language models the person may choose, defaultModel: the one chosen first.
   function normalizeCatalog(payload) {
     const data = payload && typeof payload === 'object' ? payload : {};
+    const briefing = data.briefing && typeof data.briefing === 'object' ? data.briefing : {};
+    const models = (Array.isArray(briefing.models) ? briefing.models : []).filter((model) => typeof model === 'string' && model);
     return {
       builtins: (Array.isArray(data.builtins) ? data.builtins : []).map(normalizeBuiltin),
       styles: (Array.isArray(data.styles) ? data.styles : []).filter((style) => style && style.id),
-      briefing: Boolean(data.briefing && data.briefing.available),
-      juice: Boolean(data.juiceAvailable)
+      briefing: Boolean(briefing.available),
+      juice: Boolean(briefing.available && briefing.juice),
+      models,
+      defaultModel: models.includes(briefing.defaultModel) ? briefing.defaultModel : models[0] || ''
     };
+  }
+
+  // An amount in USD as text: two digits, up to four where they say something (an estimate is rounded up to 0.0001).
+  function formatUsd(value) {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0) return '?';
+    if (amount > 0 && amount < 0.0001) return '<0.0001';
+    return amount.toFixed(4).replace(/0{1,2}$/, '');
+  }
+
+  // POST /api/hud-styles/briefing/estimate, or the estimate of a 409: { usd, juice, brain } or null when it cannot be read.
+  function normalizeEstimate(raw) {
+    const usd = raw && typeof raw === 'object' ? raw.usd : NaN;
+    if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) return null;
+    const part = (kind) => {
+      const entry = (Array.isArray(raw.parts) ? raw.parts : []).find((item) => item && item.kind === kind);
+      return entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0 ? entry.usd : 0;
+    };
+    return { usd, juice: part('juice'), brain: part('brain') };
+  }
+
+  // The reference picture of a briefing as the server takes it: a data URL of PNG, JPEG or WebP. The kind comes from the
+  // file (its type, else its extension), never from what the reader guesses.
+  function imageMime(file) {
+    const type = String((file && file.type) || '').toLowerCase();
+    if (Object.values(IMAGE_MIME).includes(type)) return type;
+    const ext = /\.([a-z0-9]+)$/i.exec(String((file && file.name) || ''));
+    return type ? null : (ext && IMAGE_MIME[ext[1].toLowerCase()]) || null;
+  }
+
+  function readDataUrl(file, mime) {
+    return new Promise((resolve, reject) => {
+      if (typeof global.FileReader !== 'function') {
+        reject(new Error('FileReader'));
+        return;
+      }
+      const reader = new global.FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        const comma = text.indexOf(',');
+        if (!text.startsWith('data:') || comma < 0 || comma === text.length - 1) reject(new Error('empty'));
+        else resolve(`data:${mime};base64,${text.slice(comma + 1)}`);
+      };
+      reader.onerror = () => reject(reader.error || new Error('read'));
+      reader.readAsDataURL(file);
+    });
   }
 
   const assetRef = (ref) => ({
@@ -236,15 +299,16 @@
     const { el, T } = ui;
 
     const previous = document.activeElement;
-    let catalog = { builtins: [], styles: [], briefing: false, juice: false };
+    let catalog = { builtins: [], styles: [], briefing: false, juice: false, models: [], defaultModel: '' };
     let draft = null; // the style in the form
     let builtin = null; // its base
     let savedJson = ''; // payload of the stored state
     let editable = false;
     let viewsBuiltin = false; // a built-in style is shown (read only)
     let touched = false;
-    let notices = [];
+    let notices = []; // { text, warn } above the form: what a proposal of the server says about itself
     let saving = false;
+    let briefingAbort = null; // while a briefing is being drafted: stops it (Escape stops the draft before it closes anything)
     let closed = false;
     let nested = 0; // dialogs of ui.dialog above this one: they own Escape
     let fieldSeq = 0;
@@ -271,7 +335,7 @@
     };
     const errorText = (error, name) => {
       const key = error && error.code ? `nodes.issue.${error.code}` : '';
-      if (key && T(key) !== key) return T(key, { name: name || (draft && (draft.label || draft.id)) || '' });
+      if (key && T(key) !== key) return T(key, { name: name || (draft && (draft.label || draft.id)) || '', branding: name || '' });
       return cleanMessage((error && error.message) || '');
     };
     const builtinOf = (id) => catalog.builtins.find((item) => item.id === id) || null;
@@ -640,7 +704,7 @@
       formCol.append(el('div', { class: 'nv-hs-form-head' }, heading, el('div', { class: 'nv-hs-form-tools' }, duplicateBtn, deleteBtn)));
 
       if (!editable) formCol.append(el('p', { class: 'nv-hs-notice', text: T(viewsBuiltin ? 'nodes.hudStyles.builtinNote' : 'nodes.hudStyles.readonlyNote') }));
-      for (const notice of notices) formCol.append(el('p', { class: 'nv-hs-notice is-warn', text: notice }));
+      for (const notice of notices) formCol.append(el('p', { class: `nv-hs-notice${notice.warn ? ' is-warn' : ''}`, text: notice.text }));
       banner = el('div', { class: 'nv-hs-banner', role: 'alert', tabindex: '-1' });
       banner.hidden = true;
       formCol.append(banner);
@@ -1010,6 +1074,25 @@
       }
     }
 
+    // A row of a small dialog: a label that names its control, the control, a hint the control is described by.
+    function dialogRow(label, control, { input, hint, extra } = {}) {
+      const id = `nv-hs-d${(fieldSeq += 1)}`;
+      const target = input || control;
+      target.id = id;
+      const hintEl = hint ? el('div', { class: 'nv-field-hint', id: `${id}-hint`, text: hint }) : null;
+      if (hintEl) target.setAttribute('aria-describedby', `${id}-hint`);
+      return el('div', { class: 'nv-dialog-field' }, el('label', { class: 'nv-field-label', for: id, text: label }), control, hintEl, extra || null);
+    }
+
+    function focusName() {
+      const name = fields.get('label');
+      if (!name || !name.input) return;
+      name.input.focus();
+      if (name.input.select) name.input.select();
+    }
+
+    // Colours, fonts and the logo of a branding as a proposal on a base. The server stores nothing; what it left out
+    // (SVG, WOFF, a file that is too large) stands above the form as a warning.
     async function newFromBranding() {
       if (!(await leaveOk())) return;
       let list;
@@ -1019,6 +1102,7 @@
         ui.toast(errorText(error), { kind: 'error' });
         return;
       }
+      if (closed) return;
       if (!list.length) {
         ui.toast(T('nodes.hudStyles.noBrandings'), { kind: 'warn' });
         return;
@@ -1029,7 +1113,7 @@
         ui.dialog({
           title: T('nodes.hudStyles.newFromBranding'),
           message: T('nodes.hudStyles.newFromBrandingHint'),
-          body: el('div', { class: 'nv-hs-pick' }, el('div', { class: 'nv-dialog-field' }, el('label', { class: 'nv-field-label', text: T('nodes.hudStyles.branding') }), brandSelect), el('div', { class: 'nv-dialog-field' }, el('label', { class: 'nv-field-label', text: T('nodes.hudStyles.base') }), baseSelect)),
+          body: el('div', { class: 'nv-hs-pick' }, dialogRow(T('nodes.hudStyles.branding'), brandSelect), dialogRow(T('nodes.hudStyles.base'), baseSelect, { hint: T('nodes.hudStyles.baseHint') })),
           buttons: [
             { label: T('nodes.common.cancel'), value: false, cancel: true },
             { label: T('nodes.hudStyles.create'), value: true, primary: true }
@@ -1037,52 +1121,380 @@
         })
       );
       if (!ok || closed) return;
+      const chosen = list.find((item) => item.id === brandSelect.value);
       try {
+        footStatus.textContent = T('nodes.hudStyles.brandingWorking');
         const answer = await call('POST', '/api/hud-styles/from-branding', { branding: brandSelect.value, base: baseSelect.value });
-        adoptGenerated(answer, baseSelect.value);
+        if (closed) return;
+        if (!adoptGenerated(answer, baseSelect.value)) throw new Error(T('nodes.hudStyles.error.base', { base: String((answer && (answer.style || answer).base) || baseSelect.value) }));
+        focusName();
       } catch (error) {
-        ui.toast(errorText(error), { kind: 'error' });
+        if (closed) return;
+        updateFoot();
+        ui.toast(errorText(error, (chosen && chosen.name) || brandSelect.value), { kind: 'error' });
       }
     }
 
-    // Prepared for the next stage: the server writes a style from a briefing. The button stays hidden until GET
-    // /api/hud-styles says briefing.available.
+    // What the server says when a briefing cannot be estimated or drafted, in the language of the page.
+    function briefingError(error) {
+      const code = (error && error.code) || '';
+      const status = error && error.status;
+      const money = (value) => `${formatUsd(value)} USD`;
+      if (code === 'HUD_STYLE_INVALID') return error.errors && error.errors.length ? error.errors.map(cleanMessage).join(' ') : cleanMessage(error.message || '');
+      if (code === 'HUD_STYLE_BRIEFING_RATE_LIMIT' || status === 429) return T('nodes.hudStyles.briefing.error.rateLimit', { seconds: error.retryAfter || 60 });
+      if (code === 'BUDGET_EXHAUSTED' || code === 'BUDGET_EXCEEDED') return T('nodes.run.budget.exhausted');
+      if (code === 'BUDGET_INSUFFICIENT' && typeof error.estimateUsd === 'number' && typeof error.remainingUsd === 'number') return T('nodes.hudStyles.briefing.error.budgetInsufficient', { estimate: money(error.estimateUsd), remaining: money(error.remainingUsd) });
+      if (code.startsWith('BUDGET_') || status === 402) return T('nodes.hudStyles.briefing.error.budget');
+      if (code === 'HUD_STYLE_BRIEFING_UNAVAILABLE' || status === 503) return T('nodes.hudStyles.briefing.error.unavailable');
+      if (code === 'HUD_STYLE_FORBIDDEN' || status === 403) return T('nodes.hudStyles.briefing.error.forbidden');
+      if (code === 'LOGIN_UNCONFIRMED' || status === 401) return T('nodes.hudStyles.briefing.error.login');
+      if (status === 413) return T('nodes.hudStyles.briefing.error.imageSize');
+      if (!status) return T('nodes.hudStyles.briefing.error.network');
+      return T('nodes.hudStyles.briefing.error.failed', { error: status === 500 ? `HTTP ${status}` : cleanMessage((error && error.message) || `HTTP ${status}`) });
+    }
+
+    // "From briefing": a language model (with a draft of Juice before it, where the person has it) writes a style from a
+    // text and an optional reference picture. It costs money, so the order is fixed: estimate, read the amount, then
+    // "Draft (about X USD)" sends exactly that amount as maxUsd. Whatever changes the amount (length of the text, model,
+    // Juice) throws the estimate away. The request can be stopped; the result is a style in the form, not stored yet.
     async function newFromBriefing() {
-      if (!catalog.briefing || !(await leaveOk())) return;
-      const text = el('textarea', { class: 'nv-input nv-textarea', rows: '5', 'aria-label': T('nodes.hudStyles.briefing.text'), placeholder: T('nodes.hudStyles.briefing.placeholder') });
-      const baseSelect = selectControl(catalog.builtins.map((item) => [item.id, item.label]), (catalog.builtins[0] && catalog.builtins[0].id) || '');
-      const juice = el('input', { type: 'checkbox', id: 'nv-hs-juice' });
+      if (!catalog.briefing || !(await leaveOk()) || closed) return;
+      const lengthOf = (value) => Array.from(String(value || '').trim()).length;
+      let estimate = null; // { usd, juice, brain, key }
+      let stale = false; // an estimate was thrown away by a change
+      let image = null; // { name, dataUrl }
+      let imageSeq = 0;
+      let busy = ''; // '' | 'estimate' | 'draft'
+      let controller = null;
+      let ticker = null;
+      let startedAt = 0;
+      let gone = false; // the dialog is closed
+      let result = null;
+      let finishDialog = null;
+      let useJuice = catalog.juice;
+
+      const text = el('textarea', { class: 'nv-input nv-textarea', rows: '6', placeholder: T('nodes.hudStyles.briefing.placeholder') });
+      const counter = el('div', { class: 'nv-field-hint nv-hs-count' });
+      const textError = el('div', { class: 'nv-field-error', role: 'alert' });
+      textError.hidden = true;
+
+      const file = el('input', { type: 'file', class: 'nv-hs-file', accept: 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp', tabindex: '-1', 'aria-hidden': 'true' });
+      file.hidden = true;
+      const pick = el('button', { type: 'button', class: 'nv-btn nv-btn-sm' }, ui.icon('upload', 13), el('span', { text: T('nodes.hudStyles.briefing.imagePick') }));
+      const imageName = el('span', { class: 'nv-hs-asset-name is-empty', text: T('nodes.hudStyles.briefing.imageNone') });
+      const dropImage_ = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-btn-danger-ghost', text: T('nodes.hudStyles.remove') });
+      dropImage_.hidden = true;
+      const imageError = el('div', { class: 'nv-field-error', role: 'alert' });
+      imageError.hidden = true;
+
+      const baseSelect = selectControl([['auto', T('nodes.hudStyles.briefing.baseAuto')], ...catalog.builtins.map((item) => [item.id, item.label])], 'auto');
+      const modelSelect = selectControl(catalog.models.map((model) => [model, model]), catalog.defaultModel, () => costChanged());
+      const juice = switchControl(useJuice, (value) => {
+        useJuice = value;
+        costChanged();
+      });
       juice.disabled = !catalog.juice;
+
+      const cost = el('p', { class: 'nv-hs-cost', role: 'status', 'aria-live': 'polite' });
+      const progressText = el('span');
+      const progressTime = el('span', { class: 'nv-hs-progress-time', 'aria-hidden': 'true' });
+      const progress = el('div', { class: 'nv-hs-progress', role: 'status', 'aria-live': 'polite' }, el('span', { class: 'nv-hs-spin', 'aria-hidden': 'true' }), progressText, progressTime);
+      progress.hidden = true;
+      const alert = el('div', { class: 'nv-hs-banner', role: 'alert', tabindex: '-1' });
+      alert.hidden = true;
+
+      const inputs = el(
+        'fieldset',
+        { class: 'nv-hs-fieldset nv-hs-brief' },
+        dialogRow(T('nodes.hudStyles.briefing.text'), text, { extra: el('div', { class: 'nv-hs-brief-below' }, counter, textError) }),
+        dialogRow(T('nodes.hudStyles.briefing.image'), el('div', { class: 'nv-hs-asset' }, el('div', { class: 'nv-hs-asset-info' }, imageName), el('div', { class: 'nv-hs-asset-actions' }, pick, dropImage_, file)), { input: pick, hint: T('nodes.hudStyles.briefing.imageHint'), extra: imageError }),
+        el('div', { class: 'nv-hs-brief-grid' }, dialogRow(T('nodes.hudStyles.base'), baseSelect), dialogRow(T('nodes.hudStyles.briefing.model'), modelSelect)),
+        dialogRow(T('nodes.hudStyles.briefing.juice'), el('div', { class: 'nv-hs-brief-switch' }, juice), { input: juice, hint: T(catalog.juice ? 'nodes.hudStyles.briefing.juiceHint' : 'nodes.hudStyles.briefing.juiceOff') })
+      );
+      // the counter describes the text field as well as its hint would
+      counter.id = `${text.id}-count`;
+      text.setAttribute('aria-describedby', counter.id);
+      const body = el('div', { class: 'nv-hs-pick' }, inputs, el('div', { class: 'nv-hs-cost-box' }, cost, el('p', { class: 'nv-field-hint', text: T('nodes.hudStyles.briefing.estimateNote') })), progress, alert);
+
+      let cancelBtn_ = null;
+      let estimateBtn = null;
+      let draftBtn = null;
+
+      const costKey = () => `${lengthOf(text.value)}|${modelSelect.value}|${useJuice ? 1 : 0}`;
+      const textValid = () => {
+        const length = lengthOf(text.value);
+        return length >= BRIEF_MIN && length <= BRIEF_MAX;
+      };
+      const setAlert = (message, focus) => {
+        alert.textContent = message || '';
+        alert.hidden = !message;
+        if (message && focus) alert.focus();
+      };
+      const setFieldError = (node, control, message) => {
+        node.textContent = message || '';
+        node.hidden = !message;
+        if (message) control.setAttribute('aria-invalid', 'true');
+        else control.removeAttribute('aria-invalid');
+      };
+
+      function paintProgress() {
+        const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+        progressTime.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      }
+
+      function setProgress(message, timed) {
+        clearTimeout(ticker);
+        ticker = null;
+        progressText.textContent = message || '';
+        progressTime.textContent = '';
+        progress.hidden = !message;
+        if (!message || !timed) return;
+        startedAt = Date.now();
+        const tick = () => {
+          paintProgress();
+          ticker = setTimeout(tick, 1000);
+        };
+        tick();
+      }
+
+      function paint() {
+        const length = lengthOf(text.value);
+        counter.textContent = T('nodes.hudStyles.briefing.count', { count: length, max: BRIEF_MAX });
+        counter.classList.toggle('is-over', length > BRIEF_MAX);
+        inputs.disabled = busy === 'draft';
+        cost.textContent = estimate
+          ? estimate.juice > 0
+            ? T('nodes.hudStyles.briefing.estimate', { usd: formatUsd(estimate.usd), juice: formatUsd(estimate.juice), brain: formatUsd(estimate.brain) })
+            : T('nodes.hudStyles.briefing.estimateBrain', { usd: formatUsd(estimate.usd) })
+          : T(stale ? 'nodes.hudStyles.briefing.estimateStale' : 'nodes.hudStyles.briefing.estimateNone');
+        cost.classList.toggle('is-set', Boolean(estimate));
+        if (!draftBtn) return;
+        cancelBtn_.textContent = T(busy === 'draft' ? 'nodes.hudStyles.briefing.abort' : 'nodes.common.cancel');
+        estimateBtn.disabled = busy !== '';
+        draftBtn.disabled = busy !== '' || !estimate;
+        draftBtn.textContent = estimate ? T('nodes.hudStyles.briefing.draftFor', { usd: formatUsd(estimate.usd) }) : T('nodes.hudStyles.briefing.draft');
+      }
+
+      // An input that moves the amount: the estimate no longer counts.
+      function costChanged() {
+        if (estimate && estimate.key !== costKey()) {
+          estimate = null;
+          stale = true;
+        }
+        paint();
+      }
+
+      function checkText() {
+        if (textValid()) return true;
+        setFieldError(textError, text, T('nodes.hudStyles.briefing.error.text', { min: BRIEF_MIN, max: BRIEF_MAX }));
+        text.focus();
+        return false;
+      }
+
+      async function runEstimate() {
+        if (busy || gone || !checkText()) return;
+        const key = costKey();
+        busy = 'estimate';
+        setAlert('');
+        setProgress(T('nodes.hudStyles.briefing.estimating'));
+        paint();
+        try {
+          const answer = normalizeEstimate(await call('POST', '/api/hud-styles/briefing/estimate', { model: modelSelect.value, useJuice, textLength: lengthOf(text.value) }));
+          if (gone) return;
+          if (!answer) throw Object.assign(new Error('estimate'), { status: 500 });
+          // an answer for inputs that changed meanwhile is not an estimate of what would be sent
+          estimate = key === costKey() ? { ...answer, key } : null;
+          stale = !estimate;
+        } catch (error) {
+          if (!gone) setAlert(briefingError(error), true);
+        } finally {
+          busy = '';
+          if (!gone) {
+            setProgress('');
+            paint();
+            if (estimate && draftBtn) draftBtn.focus();
+          }
+        }
+      }
+
+      async function runDraft() {
+        if (busy || gone || !estimate || !checkText()) return;
+        if (estimate.key !== costKey()) {
+          costChanged();
+          return;
+        }
+        const language = typeof global.getLang === 'function' ? global.getLang() : '';
+        const request = { text: text.value.trim(), base: baseSelect.value, model: modelSelect.value, useJuice, maxUsd: estimate.usd, ...(image ? { image: image.dataUrl } : {}) };
+        const mine = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+        let stopped = false;
+        controller = mine;
+        briefingAbort = () => {
+          stopped = true;
+          if (mine) mine.abort();
+        };
+        busy = 'draft';
+        setAlert('');
+        setProgress(T(useJuice ? 'nodes.hudStyles.briefing.workingJuice' : 'nodes.hudStyles.briefing.workingBrain'), true);
+        paint();
+        try {
+          const answer = await call('POST', '/api/hud-styles/from-briefing', request, 'json', { signal: mine ? mine.signal : undefined, headers: ['de', 'en', 'es'].includes(language) ? { 'X-UI-Language': language } : {} });
+          if (gone) return;
+          result = answer; // paid for: taken even when it arrives just after a stop
+        } catch (error) {
+          if (gone) return;
+          const spent = error && error.costUsd > 0 ? ` ${T('nodes.hudStyles.briefing.costSoFar', { usd: formatUsd(error.costUsd) })}` : '';
+          const fresh = error && error.code === 'COST_APPROVAL_REQUIRED' ? normalizeEstimate(error.estimate) : null;
+          if (stopped || (error && error.name === 'AbortError')) setAlert(T('nodes.hudStyles.briefing.aborted'), true);
+          else if (fresh) {
+            // the amount moved since the estimate: the new one is shown and has to be confirmed again
+            estimate = { ...fresh, key: costKey() };
+            stale = false;
+            setAlert(T('nodes.hudStyles.briefing.costChanged', { usd: formatUsd(fresh.usd) }) + spent);
+          } else {
+            if (error && error.code === 'COST_APPROVAL_REQUIRED') {
+              estimate = null;
+              stale = true;
+            }
+            setAlert(briefingError(error) + spent, true);
+          }
+        } finally {
+          controller = null;
+          briefingAbort = null;
+          busy = '';
+          if (!gone) {
+            setProgress('');
+            paint();
+            if (result) finishDialog(true);
+            else if (estimate && !alert.hidden && draftBtn && global.document.activeElement !== alert) draftBtn.focus();
+          }
+        }
+      }
+
+      text.addEventListener('input', () => {
+        if (!textError.hidden && textValid()) setFieldError(textError, text, '');
+        costChanged();
+      });
+      pick.addEventListener('click', () => file.click());
+      file.addEventListener('change', async () => {
+        const chosen = file.files && file.files[0];
+        file.value = '';
+        if (!chosen) return;
+        const token = (imageSeq += 1);
+        const mime = imageMime(chosen);
+        setFieldError(imageError, pick, '');
+        if (!mime) {
+          setFieldError(imageError, pick, T('nodes.hudStyles.error.logoType'));
+          return;
+        }
+        if (chosen.size > IMAGE_MAX_BYTES) {
+          setFieldError(imageError, pick, T('nodes.hudStyles.briefing.error.imageSize'));
+          return;
+        }
+        try {
+          const dataUrl = await readDataUrl(chosen, mime);
+          if (gone || token !== imageSeq) return;
+          image = { name: String(chosen.name || mime), dataUrl };
+          imageName.textContent = image.name;
+          imageName.classList.remove('is-empty');
+          dropImage_.hidden = false;
+        } catch (_) {
+          if (!gone && token === imageSeq) setFieldError(imageError, pick, T('nodes.hudStyles.briefing.error.imageRead'));
+        }
+      });
+      dropImage_.addEventListener('click', () => {
+        imageSeq += 1;
+        image = null;
+        imageName.textContent = T('nodes.hudStyles.briefing.imageNone');
+        imageName.classList.add('is-empty');
+        dropImage_.hidden = true;
+        setFieldError(imageError, pick, '');
+        pick.focus();
+      });
+
+      paint();
       const ok = await modal(() =>
         ui.dialog({
           title: T('nodes.hudStyles.newFromBriefing'),
           message: T('nodes.hudStyles.briefing.hint'),
-          body: el('div', { class: 'nv-hs-pick' }, el('div', { class: 'nv-dialog-field' }, text), el('div', { class: 'nv-dialog-field' }, el('label', { class: 'nv-field-label', text: T('nodes.hudStyles.base') }), baseSelect), el('div', { class: 'nv-hs-check' }, juice, el('label', { for: 'nv-hs-juice', text: T('nodes.hudStyles.briefing.juice') }))),
+          width: 560,
+          body,
           buttons: [
-            { label: T('nodes.common.cancel'), value: false, cancel: true },
-            { label: T('nodes.hudStyles.briefing.start'), value: true, primary: true, enter: false, onClick: () => Boolean(text.value.trim()) }
-          ]
+            {
+              label: T('nodes.common.cancel'),
+              value: false,
+              cancel: true,
+              // while a draft runs this button stops it; the dialog stays, with what was typed
+              onClick: () => {
+                if (busy !== 'draft' || !briefingAbort) return true;
+                briefingAbort();
+                return false;
+              }
+            },
+            {
+              label: T('nodes.hudStyles.briefing.estimateBtn'),
+              value: null,
+              onClick: () => {
+                runEstimate();
+                return false;
+              }
+            },
+            {
+              label: T('nodes.hudStyles.briefing.draft'),
+              value: true,
+              primary: true,
+              enter: false, // paid: never started by the Enter key in a field
+              onClick: (finish) => {
+                finishDialog = finish;
+                runDraft();
+                return false;
+              }
+            }
+          ],
+          onOpen: (dialogPanel) => {
+            const actions = dialogPanel.querySelector('.nv-dialog-actions');
+            [cancelBtn_, estimateBtn, draftBtn] = actions ? [...actions.children] : [];
+            // a click beside the dialog does not throw away a draft that is being paid for
+            const shade = dialogPanel.parentNode;
+            if (shade && shade.addEventListener) {
+              shade.addEventListener('pointerdown', (event) => {
+                if (busy === 'draft' && event.target === shade && event.stopImmediatePropagation) event.stopImmediatePropagation();
+              }, true);
+            }
+            paint();
+          }
         })
       );
-      if (!ok || closed) return;
-      try {
-        footStatus.textContent = T('nodes.hudStyles.briefing.working');
-        const answer = await call('POST', '/api/hud-styles/from-briefing', { text: text.value.trim(), base: baseSelect.value, useJuice: Boolean(juice.checked) });
-        adoptGenerated(answer, baseSelect.value);
-        if (typeof answer.costUsd === 'number') ui.toast(T('nodes.hudStyles.briefing.cost', { usd: answer.costUsd.toFixed(2) }));
-      } catch (error) {
-        updateFoot();
-        ui.toast(errorText(error), { kind: 'error' });
+      // closed in any way: nothing of it goes on (a request that still runs is stopped)
+      gone = true;
+      clearTimeout(ticker);
+      if (briefingAbort) briefingAbort();
+      briefingAbort = null;
+      if (controller) controller.abort();
+      if (!ok || !result || closed) return;
+      const extra = typeof result.costUsd === 'number' && Number.isFinite(result.costUsd) ? [{ text: T('nodes.hudStyles.briefing.cost', { usd: formatUsd(result.costUsd) }), warn: false }] : [];
+      if (!adoptGenerated(result, baseSelect.value === 'auto' ? '' : baseSelect.value, extra)) {
+        ui.toast(T('nodes.hudStyles.error.base', { base: String((result.style && result.style.base) || '') }), { kind: 'error' });
+        return;
       }
+      if (extra.length) ui.toast(extra[0].text);
+      focusName();
     }
 
-    // A style the server proposes (from a branding or a briefing): it is in the form, not stored yet.
-    function adoptGenerated(answer, fallbackBase) {
+    // A style the server proposes (from a branding or a briefing): it is in the form, not stored yet. Its warnings stand
+    // above the form, after `extra` (what the proposal cost). false: its base does not exist here.
+    function adoptGenerated(answer, fallbackBase, extra = []) {
       const style = answer && answer.style ? answer.style : answer || {};
       const item = builtinOf(style.base) || builtinOf(fallbackBase);
-      if (!item) return;
-      const warnings = (answer && answer.warnings) || style.warnings || [];
-      show({ draft: draftFromStyle({ ...style, id: null }, item), builtin: item, editable: true, touched: true, notices: [T('nodes.hudStyles.generatedNote'), ...warnings.map(String)] });
+      if (!item) return false;
+      const warnings = (answer && Array.isArray(answer.warnings) && answer.warnings) || (Array.isArray(style.warnings) && style.warnings) || [];
+      show({
+        draft: draftFromStyle({ ...style, id: null }, item),
+        builtin: item,
+        editable: true,
+        touched: true,
+        notices: [{ text: T('nodes.hudStyles.generatedNote'), warn: false }, ...extra, ...warnings.map((warning) => ({ text: String(warning), warn: true }))]
+      });
+      return true;
     }
 
     // Stores the style in the form. Resolves the draft, or null when the server refused it (the messages are at the fields).
@@ -1288,6 +1700,14 @@
     }
 
     function onKey(event) {
+      // a draft that is running: Escape stops it and leaves the dialog of the briefing open (this listener comes first)
+      if (briefingAbort && event.key === 'Escape' && !closed) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        briefingAbort();
+        return;
+      }
       if (nested > 0 || closed) return;
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -1387,5 +1807,5 @@
     };
   }
 
-  OCD.hudStyles = { open, fieldAction, NODE_TYPES, OPTIONS_SOURCE, normalizeCatalog, payloadOf, draftFromBase, draftFromStyle, fieldOfMessage, safeFileName };
+  OCD.hudStyles = { open, fieldAction, NODE_TYPES, OPTIONS_SOURCE, normalizeCatalog, normalizeEstimate, formatUsd, payloadOf, draftFromBase, draftFromStyle, fieldOfMessage, safeFileName };
 })(window);

@@ -9,6 +9,10 @@
 //   - after saving the lists of the nodes are read again and "Für diesen Node verwenden" hands the id to the node
 //   - the preview asks for a PNG first and, after one 501, stays with an iframe (sandbox without allow-same-origin)
 //   - closing with unsaved changes asks first
+//   - «Aus Briefing» is offered only where the server offers it; no draft before an estimate, the approved amount travels
+//     as maxUsd, a change of model, Juice or length asks for a new estimate, a 409 shows the new amount, a running draft
+//     can be stopped, and the result is a style in the form with its cost and its warnings, not stored
+//   - «Aus Branding» sends the branding and the base and shows the warnings of the server
 // No port, no network, no paid call.
 
 const assert = require('assert/strict');
@@ -30,8 +34,9 @@ const NEW_ID = 'u-news-eigener-stil-ab12';
 
 // GET /api/hud-styles: news in the shape of the contract (vars as { name, value }), kuble in the shape with the names and
 // the values beside them; one style of the person, one shared style of an admin that can only be looked at.
-function catalog(extra = []) {
+function catalog(extra = [], briefing = null) {
   return {
+    ...(briefing ? { briefing } : {}),
     builtins: [
       {
         id: 'news',
@@ -73,10 +78,11 @@ function catalog(extra = []) {
   };
 }
 
-function response(status, body, kind = 'json') {
+function response(status, body, kind = 'json', headers = {}) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: (name) => (name in headers ? headers[name] : null) },
     json: async () => {
       if (kind !== 'json') throw new Error('not JSON');
       return body;
@@ -86,16 +92,42 @@ function response(status, body, kind = 'json') {
   };
 }
 
+// A style as POST /api/hud-styles/from-branding answers: the object itself, with the warnings beside its fields.
+const FROM_BRANDING = {
+  id: 'u-kuble-ag-hud-1f2e', label: 'Kuble AG HUD', base: 'kuble', accent: '#2E5CFF', vars: { night: '#0A0F1E' }, slots: {}, fonts: { display: { branding: 'kuble', file: 'Montserrat-Bold.ttf' } },
+  logo: { branding: 'kuble', file: 'logo.png', position: 'br' }, post: { glitch: 'prism', grain: 0.57, vignette: true, bloom: true }, extraCss: '', frameHtml: null, source: 'branding:kuble',
+  warnings: ['SVG übersprungen; HUD unterstützt PNG/JPEG/WebP.', 'WOFF/WOFF2 übersprungen; HUD unterstützt TTF/OTF.']
+};
+
+// One answer of a queue: { status, body, headers }, { throws } (the request fails), { pending: true } (it runs until its
+// signal stops it, like a request the browser aborts), or just the body of a 200.
+function queued(next, init) {
+  if (next.throws) throw next.throws;
+  if (next.pending) {
+    return new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })));
+    });
+  }
+  return 'status' in next ? response(next.status, next.body, 'json', next.headers) : response(200, next);
+}
+
 // The server of the test. `create` is a queue of answers of POST /api/hud-styles; `png` says whether Chromium exists.
-function makeServer({ png = false } = {}) {
+// `briefing`: what GET /api/hud-styles says about «Aus Briefing»; `estimate` and `draft` are the queues of its two routes.
+function makeServer({ png = false, briefing = null } = {}) {
   const calls = [];
   const created = [];
-  const state = { create: [], png };
+  const state = { create: [], estimate: [], draft: [], png };
   const fetch = async (url, init = {}) => {
     const method = init.method || 'GET';
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
-    calls.push({ method, url, body });
-    if (method === 'GET' && url === 'api/hud-styles') return response(200, catalog(created));
+    calls.push({ method, url, body, signal: init.signal });
+    if (method === 'GET' && url === 'api/hud-styles') return response(200, catalog(created, briefing));
+    if (method === 'POST' && url === 'api/hud-styles/briefing/estimate' && state.estimate.length) return queued(state.estimate.shift(), init);
+    if (method === 'POST' && url === 'api/hud-styles/from-briefing' && state.draft.length) return queued(state.draft.shift(), init);
+    if (method === 'GET' && url === 'api/brandings') return response(200, { brandings: [{ id: 'kuble', name: 'Kuble AG', fonts: [] }, { id: 'alt', name: 'Altes Branding', fonts: [] }] });
+    if (method === 'POST' && url === 'api/hud-styles/from-branding') {
+      return body.branding === 'kuble' ? response(200, { ...FROM_BRANDING, base: body.base }) : response(404, { code: 'BRANDING_NOT_FOUND', error: 'Branding nicht gefunden.' });
+    }
     if (method === 'GET' && url === 'api/hud-styles/u-mine-1') {
       return response(200, { style: { id: 'u-mine-1', label: 'Mein Stil', base: 'kuble', accent: '#FF8800', vars: { night: '#101010' }, slots: { show: 'Abendschau', headlines: ['Eins', 'Zwei'] }, fonts: { display: { file: 'display-1.ttf' } }, logo: { branding: 'kuble', file: 'logo.png', position: 'bl' }, post: { glitch: 'vhs', grain: 1.2, vignette: false, bloom: true }, extraCss: '.x{color:red}', frameHtml: null, source: 'manual' }, editable: true });
     }
@@ -581,6 +613,388 @@ async function testPngPreview() {
   assert.deepEqual(urls, ['made', 'revoked blob:preview-1'], 'the picture is released when the dialog closes');
 }
 
+/* ---------- 5. «Aus Briefing»: estimate, approve, draft ---------- */
+
+const BRIEFING = { available: true, juice: true, models: ['vendor/model-a', 'vendor/model-b'], defaultModel: 'vendor/model-b' };
+const BRIEF_TEXT = 'Neon-Nachrichten in Violett und Cyan, kühl und technisch';
+const estimateOf = (juice, brain) => ({ usd: Math.round((juice + brain) * 10000) / 10000, parts: [{ kind: 'juice', usd: juice }, { kind: 'brain', usd: brain }] });
+const DRAFTED = {
+  style: { id: 'u-briefing-0a1b2c3d4e5f', label: 'Neon-Nachrichten in Violett und Cyan, kühl und t', base: 'news', accent: '#00E5FF', vars: { 'bg-page': '#050510' }, slots: { hd: '4K' }, fonts: {}, logo: null, post: { glitch: 'prism', grain: 0.4, vignette: true, bloom: true }, extraCss: '', frameHtml: null, source: 'briefing' },
+  warnings: ['Modellantwort war ungültig; eine Reparaturrunde wurde ausgeführt.'],
+  costUsd: 0.0312,
+  juice: { used: false }
+};
+
+// a FileReader that answers with the bytes "AAAA" under the type the browser would guess (not the one the editor sends)
+class FakeFileReader {
+  readAsDataURL(file) {
+    Promise.resolve().then(() => {
+      if (file.broken) this.onerror();
+      else {
+        this.result = 'data:application/octet-stream;base64,QUFBQQ==';
+        this.onload();
+      }
+    });
+  }
+}
+
+// Escape as a browser sends it: a listener that stops the event at once keeps the later ones from seeing it
+function escape(page_) {
+  const event = { key: 'Escape', target: null, halted: false, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { this.halted = true; } };
+  for (const fn of [...(page_.document.listeners.keydown || [])]) {
+    fn(event);
+    if (event.halted) break;
+  }
+}
+
+// the notes above the form (not the ones inside its sections)
+const noticesOf = (scope) => byClass(scope, 'nv-hs-form')[0].children.filter((node) => node.classes && node.classes.has('nv-hs-notice')).map((node) => ({ text: node.textContent, warn: node.classes.has('is-warn') }));
+const alertOf = (scope) => byClass(scope, 'nv-hs-banner')[0];
+
+async function openBriefing(server) {
+  const page_ = page(server, { AbortController, FileReader: FakeFileReader });
+  const handle = page_.OCD.hudStyles.open({ selected: 'news' });
+  await handle.ready;
+  await flush();
+  const backdrop = dialogs(page_)[0];
+  button(backdrop, 'Aus Briefing').fire('click');
+  await flush();
+  assert.equal(dialogs(page_).length, 2, 'the briefing is a dialog above the editor');
+  return { page_, handle, backdrop, dialog: dialogs(page_)[1], T: page_.OCD.ui.T };
+}
+
+async function testBriefing() {
+  const server = makeServer({ briefing: BRIEFING });
+  const { page_, backdrop, dialog, T } = await openBriefing(server);
+  const of = (url) => server.calls.filter((call) => call.method === 'POST' && call.url === url);
+  const estimates = () => of('api/hud-styles/briefing/estimate');
+  const drafts = () => of('api/hud-styles/from-briefing');
+  const costText = () => byClass(dialog, 'nv-hs-cost')[0].textContent;
+  const hud = page_.OCD.hudStyles;
+
+  assert.equal(hud.formatUsd(0.5123), '0.5123');
+  assert.equal(hud.formatUsd(0.5), '0.50');
+  assert.equal(hud.formatUsd(2), '2.00');
+  assert.equal(hud.formatUsd(0.00001), '<0.0001');
+  assert.equal(hud.formatUsd(NaN), '?');
+  assert.equal(hud.normalizeEstimate({ usd: 'viel' }), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(hud.normalizeEstimate(estimateOf(0.5, 0.0123)))), { usd: 0.5123, juice: 0.5, brain: 0.0123 });
+  const caps = hud.normalizeCatalog({ ...catalog(), briefing: { ...BRIEFING, defaultModel: 'vendor/unknown' } });
+  assert.deepEqual([caps.briefing, caps.juice, caps.defaultModel], [true, true, 'vendor/model-a'], 'a default the list does not hold falls back to the first model');
+
+  // the dialog: every control has its label, the model of the server is chosen, the base is «auto»
+  const text = control(dialog, 'Briefing');
+  assert.equal(text.tagName, 'TEXTAREA');
+  const counter = byClass(dialog, 'nv-hs-count')[0];
+  assert.equal(counter.textContent, '0 / 2000 Zeichen');
+  assert.equal(text.getAttribute('aria-describedby'), idOf(counter));
+  const base = control(dialog, 'Basis');
+  assert.deepEqual(base.children.map((option) => option.getAttribute('value')), ['auto', 'news', 'kuble']);
+  assert.equal(base.value, 'auto');
+  const model = control(dialog, 'Sprachmodell');
+  assert.deepEqual(model.children.map((option) => option.getAttribute('value')), BRIEFING.models);
+  assert.equal(model.value, 'vendor/model-b');
+  const juice = control(dialog, 'Juice-Entwurf');
+  assert.equal(juice.getAttribute('role'), 'switch');
+  assert.equal(juice.getAttribute('aria-checked'), 'true');
+  assert.ok(!juice.disabled);
+  const pick = control(dialog, 'Referenzbild (optional)');
+  assert.equal(pick.tagName, 'BUTTON');
+  assert.equal(costText(), T('nodes.hudStyles.briefing.estimateNone'));
+  const draftButton = () => dialog.find((node) => node.tagName === 'BUTTON' && node.textContent.startsWith('Entwerfen'))[0];
+  assert.equal(draftButton().textContent, 'Entwerfen');
+  assert.equal(draftButton().disabled, true, 'no draft before an estimate');
+  draftButton().fire('click');
+  await flush();
+  assert.equal(drafts().length, 0);
+  assert.equal(dialogs(page_).length, 2);
+
+  // a briefing that is too short is refused at the field, the server is not asked
+  type(text, 'zu kurz');
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.equal(estimates().length, 0);
+  const textError = byClass(dialog, 'nv-field-error')[0];
+  assert.equal(textError.hidden, false);
+  assert.equal(textError.textContent, 'Das Briefing braucht 10 bis 2000 Zeichen.');
+  assert.equal(text.getAttribute('aria-invalid'), 'true');
+
+  // estimate: model, Juice and the length of the text; the amount is shown in its parts
+  type(text, `  ${BRIEF_TEXT}  `);
+  assert.equal(textError.hidden, true);
+  assert.equal(counter.textContent, `${BRIEF_TEXT.length} / 2000 Zeichen`);
+  server.state.estimate.push(estimateOf(0.5, 0.0123));
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.deepEqual(estimates()[0].body, { model: 'vendor/model-b', useJuice: true, textLength: BRIEF_TEXT.length });
+  assert.equal(costText(), 'Geschätzte Kosten: ca. 0.5123 USD (Juice 0.50 USD, Sprachmodell 0.0123 USD).');
+  assert.equal(draftButton().textContent, 'Entwerfen (ca. 0.5123 USD)');
+  assert.equal(draftButton().disabled, false);
+
+  // an input that moves the amount throws the estimate away: the model, Juice, the length of the text
+  model.value = 'vendor/model-a';
+  model.fire('change');
+  assert.equal(draftButton().disabled, true);
+  assert.equal(draftButton().textContent, 'Entwerfen');
+  assert.equal(costText(), T('nodes.hudStyles.briefing.estimateStale'));
+  draftButton().fire('click');
+  await flush();
+  assert.equal(drafts().length, 0, 'a stale estimate starts nothing');
+  server.state.estimate.push(estimateOf(0.5, 0.004));
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.equal(draftButton().disabled, false);
+  juice.fire('click');
+  assert.equal(juice.getAttribute('aria-checked'), 'false');
+  assert.equal(draftButton().disabled, true, 'switching Juice off asks for a new estimate');
+  server.state.estimate.push(estimateOf(0, 0.004));
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.deepEqual(estimates()[2].body, { model: 'vendor/model-a', useJuice: false, textLength: BRIEF_TEXT.length });
+  assert.equal(costText(), 'Geschätzte Kosten: ca. 0.004 USD (nur Sprachmodell, ohne Juice).');
+  type(text, `${BRIEF_TEXT}!`);
+  assert.equal(draftButton().disabled, true, 'a longer text asks for a new estimate');
+  type(text, BRIEF_TEXT.replace('kühl', 'kalt'));
+  assert.equal(draftButton().disabled, true);
+  server.state.estimate.push(estimateOf(0, 0.004));
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  base.value = 'news';
+  base.fire('change');
+  assert.equal(draftButton().disabled, false, 'the base does not move the amount');
+  type(text, BRIEF_TEXT);
+  assert.equal(draftButton().disabled, false, 'the same length keeps the estimate');
+
+  // the reference picture: kind and size are checked here, the file travels as a data URL of its own kind
+  const file = dialog.find((node) => node.tagName === 'INPUT' && node.getAttribute('type') === 'file')[0];
+  const imageError = byClass(dialog, 'nv-field-error')[1];
+  file.files = [{ name: 'moodboard.gif', type: 'image/gif', size: 100 }];
+  file.fire('change');
+  await flush();
+  assert.equal(imageError.textContent, T('nodes.hudStyles.error.logoType'));
+  file.files = [{ name: 'gross.png', type: 'image/png', size: 8 * 1024 * 1024 + 1 }];
+  file.fire('change');
+  await flush();
+  assert.equal(imageError.textContent, 'Das Bild ist grösser als 8 MB.');
+  assert.equal(pick.getAttribute('aria-invalid'), 'true');
+  file.files = [{ name: 'moodboard.JPG', type: '', size: 2048 }];
+  file.fire('change');
+  await flush();
+  assert.equal(imageError.hidden, true);
+  assert.equal(byClass(dialog, 'nv-hs-asset-name')[0].textContent, 'moodboard.JPG');
+  assert.equal(draftButton().disabled, false, 'the picture does not move the amount');
+
+  // 409: the price moved. Nothing was drafted; the new amount is shown and has to be confirmed again
+  server.state.draft.push({ status: 409, body: { code: 'COST_APPROVAL_REQUIRED', error: 'Kosten zuerst schätzen und mit maxUsd freigeben.', estimate: estimateOf(0, 0.02) } });
+  draftButton().fire('click');
+  await flush();
+  assert.equal(drafts().length, 1);
+  assert.deepEqual(drafts()[0].body, { text: BRIEF_TEXT, base: 'news', model: 'vendor/model-a', useJuice: false, maxUsd: 0.004, image: 'data:image/jpeg;base64,QUFBQQ==' });
+  assert.equal(dialogs(page_).length, 2, 'the dialog stays open');
+  assert.equal(alertOf(dialog).hidden, false);
+  assert.equal(alertOf(dialog).textContent, 'Der Preis hat sich geändert: neu ca. 0.02 USD. Gestartet wurde nichts. Bestätige den neuen Betrag mit «Entwerfen».');
+  assert.equal(alertOf(dialog).getAttribute('role'), 'alert');
+  assert.equal(draftButton().textContent, 'Entwerfen (ca. 0.02 USD)');
+  assert.equal(draftButton().disabled, false);
+  assert.equal(costText(), 'Geschätzte Kosten: ca. 0.02 USD (nur Sprachmodell, ohne Juice).');
+
+  // the confirmed draft runs: progress, the inputs are locked, «Entwurf abbrechen» stops the request
+  server.state.draft.push({ pending: true });
+  draftButton().fire('click');
+  await flush();
+  assert.equal(drafts().length, 2);
+  assert.equal(drafts()[1].body.maxUsd, 0.02, 'the approved amount is the new estimate');
+  const signal = drafts()[1].signal;
+  assert.ok(signal && signal.aborted === false, 'the request can be stopped');
+  const progress = byClass(dialog, 'nv-hs-progress')[0];
+  assert.equal(progress.hidden, false);
+  assert.equal(progress.getAttribute('role'), 'status');
+  assert.ok(progress.textContent.startsWith(T('nodes.hudStyles.briefing.workingBrain')));
+  assert.match(byClass(dialog, 'nv-hs-progress-time')[0].textContent, /^0:0\d$/);
+  assert.equal(byClass(dialog, 'nv-hs-brief')[0].disabled, true);
+  assert.equal(draftButton().disabled, true);
+  assert.equal(alertOf(dialog).hidden, true);
+  button(dialog, 'Entwurf abbrechen').fire('click');
+  await flush();
+  assert.equal(signal.aborted, true);
+  assert.equal(dialogs(page_).length, 2, 'stopping keeps the dialog and what was typed');
+  assert.equal(alertOf(dialog).textContent, 'Abgebrochen. Kosten, die bis dahin angefallen sind, bleiben gebucht.');
+  assert.equal(progress.hidden, true);
+  assert.equal(byClass(dialog, 'nv-hs-brief')[0].disabled, false);
+  assert.equal(control(dialog, 'Briefing').value, BRIEF_TEXT);
+  assert.equal(button(dialog, 'Abbrechen').textContent, 'Abbrechen');
+  assert.equal(draftButton().disabled, false, 'the estimate still counts');
+
+  // Escape while a draft runs stops the draft, it does not close the dialog
+  server.state.draft.push({ pending: true });
+  draftButton().fire('click');
+  await flush();
+  escape(page_);
+  await flush();
+  assert.equal(drafts()[2].signal.aborted, true);
+  assert.equal(dialogs(page_).length, 2);
+  assert.equal(alertOf(dialog).textContent, T('nodes.hudStyles.briefing.aborted'));
+
+  // a failure after paid work says what was spent
+  server.state.draft.push({ status: 500, body: { code: 'HUD_STYLE_ERROR', error: 'HUD-Stil konnte nicht verarbeitet werden.', costUsd: 0.011 } });
+  draftButton().fire('click');
+  await flush();
+  assert.equal(alertOf(dialog).textContent, 'Der Entwurf ist fehlgeschlagen: HTTP 500 Bereits angefallene Kosten: 0.011 USD.');
+
+  // the draft arrives: a style in the form, not stored; its cost and its warnings stand above the form
+  const previewsBefore = server.calls.filter((call) => call.url === 'api/hud-styles/preview').length;
+  server.state.draft.push({ status: 200, body: DRAFTED });
+  draftButton().fire('click');
+  await flush();
+  assert.equal(drafts().length, 5);
+  assert.equal(dialogs(page_).length, 1, 'the dialog of the briefing is closed');
+  assert.equal(control(backdrop, 'Name').value, DRAFTED.style.label);
+  assert.equal(control(backdrop, 'Basis').value, 'news');
+  assert.equal(control(backdrop, 'Akzent').value, '#00E5FF');
+  assert.equal(control(backdrop, 'bg-page').value, '#050510');
+  assert.equal(control(backdrop, 'HD-Badge').value, '4K');
+  assert.equal(control(backdrop, 'Glitch').value, 'prism');
+  assert.deepEqual(noticesOf(backdrop), [
+    { text: T('nodes.hudStyles.generatedNote'), warn: false },
+    { text: 'Vorschlag erstellt. Tatsächliche Kosten: 0.0312 USD.', warn: false },
+    { text: DRAFTED.warnings[0], warn: true }
+  ]);
+  assert.equal(byClass(backdrop, 'nv-hs-foot-status')[0].textContent, T('nodes.hudStyles.status.dirty'), 'leaving the proposal asks first');
+  assert.equal(byClass(backdrop, 'nv-hs-fieldset')[0].disabled, false);
+  assert.equal(byClass(backdrop, 'nv-hs-item-name')[0].textContent, DRAFTED.style.label, 'the proposal stands in the list as a new style');
+  const previews = server.calls.filter((call) => call.url === 'api/hud-styles/preview');
+  assert.ok(previews.length > previewsBefore, 'the preview shows the proposal');
+  assert.equal('id' in previews[previews.length - 1].body.style, false);
+  assert.equal(previews[previews.length - 1].body.style.accent, '#00E5FF');
+  assert.equal(server.calls.filter((call) => call.method === 'POST' && call.url === 'api/hud-styles').length, 0, 'nothing is stored yet');
+  assert.equal((page_.document.listeners.keydown || []).length, 1, 'only the editor listens for keys again');
+
+  // saving as usual: the style carries where it came from, never the id of the draft
+  button(backdrop, 'Speichern').fire('click');
+  await flush();
+  const stored = server.calls.filter((call) => call.method === 'POST' && call.url === 'api/hud-styles');
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].body.source, 'briefing');
+  assert.equal('id' in stored[0].body, false);
+  assert.deepEqual(stored[0].body.vars, { 'bg-page': '#050510' });
+  assert.deepEqual(noticesOf(backdrop), [], 'a stored style has no notes of a proposal');
+}
+
+// A server without Juice for this person, and what the server says when it cannot go on.
+async function testBriefingLimits() {
+  const server = makeServer({ briefing: { available: true, juice: false, models: ['vendor/model-a'], defaultModel: 'vendor/model-a' } });
+  const { page_, dialog, T } = await openBriefing(server);
+  const juice = control(dialog, 'Juice-Entwurf');
+  assert.equal(juice.disabled, true, 'no Juice for this person: the switch is off and cannot be used');
+  assert.equal(juice.getAttribute('aria-checked'), 'false');
+  const hint = dialog.find((node) => idOf(node) === juice.getAttribute('aria-describedby'))[0];
+  assert.equal(hint.textContent, T('nodes.hudStyles.briefing.juiceOff'));
+  type(control(dialog, 'Briefing'), BRIEF_TEXT);
+  const draftButton = () => dialog.find((node) => node.tagName === 'BUTTON' && node.textContent.startsWith('Entwerfen'))[0];
+
+  server.state.estimate.push({ status: 503, body: { code: 'HUD_STYLE_BRIEFING_UNAVAILABLE', error: 'Für dieses Brain-Modell ist kein HUD-Schätzpreis hinterlegt. Bitte ein anderes Modell wählen.' } });
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.equal(alertOf(dialog).textContent, T('nodes.hudStyles.briefing.error.unavailable'));
+  assert.equal(draftButton().disabled, true);
+  assert.equal(byClass(dialog, 'nv-hs-progress')[0].hidden, true);
+
+  server.state.estimate.push(estimateOf(0, 0.01));
+  button(dialog, 'Kosten schätzen').fire('click');
+  await flush();
+  assert.equal(server.calls.filter((call) => call.url === 'api/hud-styles/briefing/estimate')[1].body.useJuice, false);
+  assert.equal(alertOf(dialog).hidden, true);
+
+  for (const [answer, expected] of [
+    [{ status: 429, headers: { 'Retry-After': '42' }, body: { code: 'HUD_STYLE_BRIEFING_RATE_LIMIT', error: 'Höchstens 5 Briefing-Anfragen pro Minute.' } }, 'Höchstens 5 Entwürfe pro Minute. Versuch es in 42 Sekunden noch einmal.'],
+    [{ status: 402, body: { code: 'BUDGET_INSUFFICIENT', error: 'Budget', budget: {}, estimateUsd: 0.01, remainingUsd: 0.002 } }, 'Der Entwurf übersteigt dein Restbudget: geschätzt 0.01 USD, übrig 0.002 USD. Schalte den Juice-Entwurf aus oder wähle ein günstigeres Modell.'],
+    [{ status: 402, body: { code: 'BUDGET_EXHAUSTED', error: 'Budget', budget: {}, estimateUsd: 0.01, remainingUsd: 0 } }, T('nodes.run.budget.exhausted')],
+    [{ status: 403, body: { code: 'HUD_STYLE_FORBIDDEN', error: 'Dieses Brain-Modell ist für dein Konto nicht freigegeben.' } }, T('nodes.hudStyles.briefing.error.forbidden')],
+    [{ status: 400, body: { code: 'HUD_STYLE_INVALID', error: 'Referenzbild muss eine PNG/JPEG/WebP-Data-URL sein.', errors: ['Referenzbild muss eine PNG/JPEG/WebP-Data-URL sein.'] } }, 'Referenzbild muss eine PNG/JPEG/WebP-Data-URL sein.'],
+    [{ throws: new TypeError('Failed to fetch') }, T('nodes.hudStyles.briefing.error.network')]
+  ]) {
+    server.state.draft.push(answer);
+    draftButton().fire('click');
+    await flush();
+    assert.equal(alertOf(dialog).textContent, expected);
+    assert.equal(dialogs(page_).length, 2, 'a refused draft keeps the dialog');
+    assert.equal(draftButton().disabled, false);
+  }
+
+  // 409 without an estimate that can be read: the old one no longer counts
+  server.state.draft.push({ status: 409, body: { code: 'COST_APPROVAL_REQUIRED', error: 'Kosten zuerst schätzen und mit maxUsd freigeben.' } });
+  draftButton().fire('click');
+  await flush();
+  assert.equal(draftButton().disabled, true);
+
+  // «Abbrechen» closes the dialog; the style in the form is untouched
+  button(dialog, 'Abbrechen').fire('click');
+  await flush();
+  assert.equal(dialogs(page_).length, 1);
+  assert.equal(byClass(dialogs(page_)[0], 'nv-hs-fieldset')[0].disabled, true, 'still the built-in style');
+}
+
+/* ---------- 6. «Aus Branding» ---------- */
+
+async function testBranding() {
+  const server = makeServer();
+  const page_ = page(server);
+  const T = page_.OCD.ui.T;
+  const handle = page_.OCD.hudStyles.open({ selected: 'news' });
+  await handle.ready;
+  await flush();
+  const backdrop = dialogs(page_)[0];
+  button(byClass(backdrop, 'nv-hs-new')[0], 'Aus Branding').fire('click');
+  await flush();
+  assert.equal(dialogs(page_).length, 2);
+  const chooser = dialogs(page_)[1];
+  const branding = control(chooser, 'Branding');
+  assert.deepEqual(branding.children.map((option) => [option.getAttribute('value'), option.textContent]), [['kuble', 'Kuble AG'], ['alt', 'Altes Branding']]);
+  const base = control(chooser, 'Basis');
+  assert.equal(base.value, 'news', 'the base the server would take is chosen');
+  base.value = 'kuble';
+  button(chooser, 'Anlegen').fire('click');
+  await flush();
+  const sent = server.calls.filter((call) => call.url === 'api/hud-styles/from-branding');
+  assert.deepEqual(sent[0].body, { branding: 'kuble', base: 'kuble' });
+  assert.equal(dialogs(page_).length, 1);
+  // the proposal: colours, fonts and logo of the branding, what was left out as a warning, nothing stored
+  assert.equal(control(backdrop, 'Name').value, 'Kuble AG HUD');
+  assert.equal(control(backdrop, 'Basis').value, 'kuble');
+  assert.equal(control(backdrop, 'Akzent').value, '#2E5CFF');
+  assert.equal(control(backdrop, 'night').value, '#0A0F1E');
+  assert.deepEqual(byClass(backdrop, 'nv-hs-asset-name').map((node) => node.textContent), ['Montserrat-Bold.ttf', 'Schrift der Basis', 'logo.png']);
+  assert.equal(byClass(backdrop, 'nv-hs-logo-thumb')[0].getAttribute('src'), 'api/brandings/kuble/assets/logo.png');
+  assert.deepEqual(noticesOf(backdrop), [
+    { text: T('nodes.hudStyles.generatedNote'), warn: false },
+    { text: 'SVG übersprungen; HUD unterstützt PNG/JPEG/WebP.', warn: true },
+    { text: 'WOFF/WOFF2 übersprungen; HUD unterstützt TTF/OTF.', warn: true }
+  ]);
+  assert.equal(byClass(backdrop, 'nv-hs-foot-status')[0].textContent, T('nodes.hudStyles.status.dirty'));
+  assert.equal(server.calls.filter((call) => call.method === 'POST' && call.url === 'api/hud-styles').length, 0);
+  button(backdrop, 'Speichern').fire('click');
+  await flush();
+  const stored = server.calls.filter((call) => call.method === 'POST' && call.url === 'api/hud-styles')[0].body;
+  assert.equal(stored.source, 'branding:kuble');
+  assert.equal('warnings' in stored, false);
+  assert.deepEqual(stored.fonts, { display: { branding: 'kuble', file: 'Montserrat-Bold.ttf' } });
+  assert.deepEqual(stored.logo, { branding: 'kuble', file: 'logo.png', position: 'br' });
+
+  // a branding that is gone: the message names it, the form keeps its style
+  button(byClass(backdrop, 'nv-hs-new')[0], 'Aus Branding').fire('click');
+  await flush();
+  const again = dialogs(page_)[1];
+  control(again, 'Branding').value = 'alt';
+  button(again, 'Anlegen').fire('click');
+  await flush();
+  assert.equal(dialogs(page_).length, 1);
+  const toasts = byClass(page_.root, 'nv-toast').map((node) => node.textContent);
+  assert.equal(toasts.length, 1);
+  assert.ok(toasts[0].includes('«Altes Branding»') && !toasts[0].includes('{'), toasts[0]);
+  assert.equal(control(backdrop, 'Name').value, 'Kuble AG HUD');
+  assert.equal(byClass(backdrop, 'nv-hs-foot-status')[0].textContent, T('nodes.hudStyles.status.saved'));
+}
+
 async function main() {
   testHelpers();
   console.log('ok testHelpers');
@@ -592,6 +1006,12 @@ async function main() {
   console.log('ok testOwnAndClosing');
   await testPngPreview();
   console.log('ok testPngPreview');
+  await testBriefing();
+  console.log('ok testBriefing');
+  await testBriefingLimits();
+  console.log('ok testBriefingLimits');
+  await testBranding();
+  console.log('ok testBranding');
   console.log('test-hud-style-editor.js: ok');
 }
 

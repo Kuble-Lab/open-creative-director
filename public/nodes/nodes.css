@@ -9876,6 +9876,110 @@ button.nv-scene-preview:focus-visible {
   font-size: 12.5px;
 }
 
+/* "from briefing": the inputs, the amount to approve, the progress of a draft */
+.nv-hs-fieldset.nv-hs-brief {
+  gap: 2px;
+}
+
+.nv-hs-brief-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 14px;
+}
+
+.nv-hs-brief-below {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.nv-hs-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.nv-hs-count.is-over {
+  color: var(--danger);
+}
+
+.nv-hs-brief-switch {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.nv-hs-brief .nv-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nv-hs-brief .nv-field-error,
+.nv-hs-pick > .nv-hs-banner {
+  overflow-wrap: anywhere;
+}
+
+.nv-hs-cost-box {
+  margin-top: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.nv-hs-cost {
+  margin: 0 0 3px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.nv-hs-cost.is-set {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.nv-hs-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.nv-hs-progress-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.nv-hs-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  animation: nv-spin 0.8s linear infinite;
+}
+
+.nv-hs-pick > .nv-hs-banner {
+  margin: 12px 0 0;
+}
+
+.nv-hs-progress[hidden],
+.nv-hs-brief .nv-field-error[hidden],
+.nv-hs-brief .nv-btn[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv-hs-spin {
+    animation-duration: 2.4s;
+  }
+}
+
 @media (max-width: 1100px) {
   .nv-hs-body {
     grid-template-columns: 200px minmax(0, 1fr) 300px;
