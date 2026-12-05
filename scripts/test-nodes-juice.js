@@ -376,6 +376,25 @@ function mock({ status = 201, terminal = 'completed', actual = 0.62, estimate = 
       assert.doesNotThrow(() => screenshots.composition('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>Page</body></html>', []));
       const withPreview = definition(mock({ createCompleted: true }), { screenshot: async () => png, journal: async () => {} });
       assert.equal((await withPreview.execute(ctx, {}, { ...params, count: 1 })).variants[0].screenshot.items.length, 1);
+      // input images of the page (images.tryjuice.ai/assets/<gen>/in-N.jpg) are no artifacts: they are fetched and handed to the screenshot too
+      assert.deepEqual(node.pageImages('<img src="https://images.tryjuice.ai/assets/gen_a/in-0.jpg"><i style="background:url(\'https://designs.tryjuice.ai/x/1.webp\')"></i><img src="https://example.org/x.jpg"><img src="https://images.tryjuice.ai/assets/gen_a/in-0.jpg">').map((item) => item.url),
+        ['https://images.tryjuice.ai/assets/gen_a/in-0.jpg', 'https://designs.tryjuice.ai/x/1.webp']);
+      const INPUT = 'https://images.tryjuice.ai/assets/gen_a/in-0.jpg';
+      const inputMock = mock({ createCompleted: true });
+      const baseFetch = inputMock.fetchImpl;
+      inputMock.fetchImpl = async (url, options = {}) => {
+        if (url === INPUT) return new Response(PNG, { headers: { 'Content-Type': 'image/png' } });
+        const res = await baseFetch(url, options);
+        if (!String(url).includes('?include=artifacts') && !String(url).endsWith('/generations')) return res;
+        const body = await res.json();
+        for (const item of body.data || [body]) if (item.artifacts?.html) item.artifacts.html = item.artifacts.html.replace('</body>', `<img src="${INPUT}" alt="Hero"></body>`);
+        return json(body, res.status);
+      };
+      let shotPhotos = [];
+      const withInput = definition(inputMock, { screenshot: async (_ctx, _html, photos) => { shotPhotos = photos; return png; }, journal: async () => {} });
+      const inputResult = await withInput.execute(ctx, {}, { ...params, count: 1 });
+      assert.ok(shotPhotos.some((photo) => photo.url === INPUT), 'the input image is embedded in the screenshot');
+      assert.equal(inputResult.variants[0].images.items.length, 2, 'the list holds the photograph and the input image');
       assert.throws(() => screenshots.composition('<meta http-equiv="refresh" content="0;url=http://localhost">', []), /navigation/);
       assert.ok(!screenshots.composition('<script src="https://example.org/app.js"></script>', []).includes('example.org'));
       assert.throws(() => screenshots.composition('x'.repeat(juice.MAX_HTML_BYTES + 1), []), /limit/);

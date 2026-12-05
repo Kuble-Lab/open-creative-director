@@ -973,7 +973,7 @@ async function run(iso) {
     runId: 'r-manual-0001',
     createdAt: new Date().toISOString(),
     cost: { usd: 0.25, credits: null },
-    variants: [{ result: types.listValue('any', [{ type: 'image', sessionId: mediaSession, assetId: stub.id, file: stub.file, url: stub.url }, { type: 'model3d', sessionId: mediaSession, assetId: glb.id, file: glb.file, url: glb.url }, textValue('note')]) }]
+    variants: [{ result: types.listValue('any', [{ type: 'image', sessionId: mediaSession, assetId: stub.id, file: stub.file, url: stub.url }, { type: 'model3d', sessionId: mediaSession, assetId: glb.id, file: glb.file, url: glb.url }, { type: 'document', sessionId: mediaSession, assetId: 'doc-html-1', file: 'page.html', url: `/assets/${mediaSession}/page.html`, name: 'Juice: Landing', bytes: 1234 }, textValue('note')]) }]
   });
   await wfStore.writeRun(mediaFlow.id, {
     id: 'r-manual-0001',
@@ -991,7 +991,9 @@ async function run(iso) {
   state = await service.status(v.s1, 'r-manual-0001');
   assert.equal(state.cost.usd, 0.25);
   assert.equal(state.outputs[0].costUsd, 0.25);
-  assert.deepEqual(state.outputs[0].items.map((item) => [item.type, item.assetId || null, item.sendToChat ?? null]), [['image', stub.id, true], ['model3d', glb.id, false], ['text', null, null]]);
+  assert.deepEqual(state.outputs[0].items.map((item) => [item.type, item.assetId || null, item.sendToChat ?? null]), [['image', stub.id, true], ['model3d', glb.id, false], ['document', 'doc-html-1', false], ['text', null, null]]);
+  // an HTML page of Juice is a result item of its own (download and preview), never sent to the chat
+  assert.deepEqual([state.outputs[0].items[2].name, state.outputs[0].items[2].bytes], ['Juice: Landing', 1234]);
   assert.equal(state.outputs[0].items[0].sessionId, mediaSession);
   assert.equal(state.outputs[0].items[0].url, stub.url);
 
