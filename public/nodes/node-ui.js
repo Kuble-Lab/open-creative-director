@@ -48,6 +48,7 @@
     'Magnific is not connected': 'nodes.reason.magnific',
     'Higgsfield is not connected': 'nodes.reason.higgsfield',
     'FAL_KEY is not set': 'nodes.reason.fal',
+    'JUICE_API_KEY is not set': 'nodes.reason.juice',
     'ELEVENLABS_API_KEY is not set': 'nodes.reason.elevenlabs',
     'No render node configured': 'nodes.reason.rendernode',
     'ffmpeg/ffprobe not found': 'nodes.reason.ffmpeg',

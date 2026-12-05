@@ -184,7 +184,7 @@ async function main() {
       assert.ok(defaultRegistry.CATEGORIES.includes('fal'));
       assert.ok(defaultRegistry.publicRegistry().categories.includes('fal'));
       for (const type of types) assert.ok(defaultRegistry.get(type), `${type} in the default registry`);
-      assert.equal(defaultRegistry.list().length, 137, 'Influencer input + Social clips from film + Rough cut from recording and Subtitles + the Composer + the four nodes of the advertising spot (plan, music, sound, end card) + Create song (Suno) + Image model input + 63 + 20 fal.ai node types + the Prompt node + the two music nodes + the video node with a model choice + the video grid + the four music video nodes + the captions and the sound wave + the five nodes of the explainer foundation (Document, Read documents, Research, Branding, Plan explainer video) + the three of the explainer production (voice, scene, cut) + the music video HUD render and the HUD planner of WP44 + the six nodes of the event video of WP53 (analyze, style, music, plan, cut, render) + Magnific Upscale, the 14 Magnific media nodes (Lip Sync included) and Magnific Video (the 63 count the video over video of WP33b)');
+      assert.equal(defaultRegistry.list().length, 139, 'Design with Juice + LED screen + Influencer input + Social clips from film + Rough cut from recording and Subtitles + the Composer + the four nodes of the advertising spot (plan, music, sound, end card) + Create song (Suno) + Image model input + 63 + 20 fal.ai node types + the Prompt node + the two music nodes + the video node with a model choice + the video grid + the four music video nodes + the captions and the sound wave + the five nodes of the explainer foundation (Document, Read documents, Research, Branding, Plan explainer video) + the three of the explainer production (voice, scene, cut) + the music video HUD render and the HUD planner of WP44 + the six nodes of the event video of WP53 (analyze, style, music, plan, cut, render) + Magnific Upscale, the 14 Magnific media nodes (Lip Sync included) and Magnific Video (the 63 count the video over video of WP33b)');
       assert.equal(defaultRegistry.list().filter((def) => def.category === 'fal').length, 20);
 
       const ports = (type) => ({ in: oneOf(registry, type).inputs.map((port) => port.id), out: oneOf(registry, type).outputs.map((port) => port.id) });
@@ -1001,7 +1001,7 @@ async function main() {
       // the workflow's own backing session receives the job; a completer plays the poller
       const backing = workflow.sessionId;
       const submitsBefore = falCalls.submit.length;
-      const completer = setInterval(async () => {
+      const completeJobs = async () => {
         let current;
         try {
           current = await store.readSession(backing);
@@ -1018,6 +1018,12 @@ async function main() {
             target.expanded_prompt = 'expanded by fal';
           });
         }
+      };
+      let completing = null;
+      let completionError = null;
+      const completer = setInterval(() => {
+        if (completing) return;
+        completing = completeJobs().catch((err) => { completionError = err; }).finally(() => { completing = null; });
       }, 10);
       try {
         const runId = await engine.start(workflow.id, { mode: 'all', user: 'tester' });
@@ -1035,6 +1041,9 @@ async function main() {
         assert.equal(cached.nodes.n2.status, 'cached');
       } finally {
         clearInterval(completer);
+        // clearInterval does not wait for an async callback already writing the session.
+        await completing;
+        if (completionError) throw completionError;
       }
       // a node with an unmet requirement fails in the plan, not at the provider
       hasKey = false;
