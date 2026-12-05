@@ -941,6 +941,59 @@ async function testRulesTable(ctx) {
     assert.equal((await call(P1, 'DELETE', `/api/brandings/${mineId}`)).status, 200);
     assert.deepEqual((await call(P1, 'GET', '/api/brandings')).body.brandings, []);
   }
+  // own HUD styles: participants and guests have their own, never the shared ones of the house or somebody else's;
+  // the briefing (paid) needs a cost approval first, previews are free
+  {
+    const style = (label) => ({ label, base: 'news', accent: '#E843B6', vars: { 'bg-page': '#0B0614' } });
+    const house = await api('/api/hud-styles', { method: 'POST', as: ADMIN, json: style('Haus-HUD') });
+    assert.equal(house.status, 201, house.text);
+    const houseId = house.body.id;
+    assert.ok((await api('/api/hud-styles', { as: STAFF })).body.styles.some((item) => item.id === houseId), 'internal people see the shared style');
+    for (const who of [P1, GUEST]) {
+      const listed = await call(who, 'GET', '/api/hud-styles');
+      assert.equal(listed.status, 200);
+      assert.deepEqual(listed.body.styles, [], 'a participant or guest sees no shared style');
+      assert.ok(listed.body.builtins.length >= 5, 'the built-in styles are there for everybody');
+      assert.equal((await call(who, 'GET', `/api/hud-styles/${houseId}`)).status, 404);
+      assert.equal((await call(who, 'PATCH', `/api/hud-styles/${houseId}`, { label: 'x' })).status, 404);
+      assert.equal((await call(who, 'DELETE', `/api/hud-styles/${houseId}`)).status, 404);
+      assert.equal((await call(who, 'POST', `/api/hud-styles/${houseId}/duplicate`)).status, 404);
+    }
+    const made = await call(P1, 'POST', '/api/hud-styles', style('Mein HUD'));
+    assert.equal(made.status, 201, made.text);
+    const mineId = made.body.id;
+    assert.equal(made.body.owner, P1);
+    assert.equal((await call(P1, 'GET', `/api/hud-styles/${mineId}`)).body.editable, true);
+    assert.equal((await call(P2, 'GET', `/api/hud-styles/${mineId}`)).status, 404, 'not the style of another participant');
+    assert.deepEqual((await call(GUEST, 'GET', '/api/hud-styles')).body.styles, [], 'a guest does not see the style of a participant');
+    assert.ok(!(await api('/api/hud-styles', { as: STAFF })).body.styles.some((item) => item.id === mineId), 'nor do internal people');
+    assert.equal((await call(GUEST, 'PATCH', `/api/hud-styles/${mineId}`, { label: 'x' })).status, 404);
+    assert.equal((await call(P1, 'PATCH', `/api/hud-styles/${mineId}`, { label: 'Mein HUD 2' })).status, 200);
+    const upload = (who, id) => call(who, 'POST', `/api/hud-styles/${id}/assets?kind=logo`, undefined, { body: PNG, headers: { 'content-type': 'image/png', 'x-file-name': 'logo.png' } });
+    assert.equal((await upload(P2, mineId)).status, 404);
+    assert.equal((await upload(P1, houseId)).status, 404, 'no upload into the shared style');
+    const uploaded = await upload(P1, mineId);
+    assert.equal(uploaded.status, 201, uploaded.text);
+    const assetUrl = `/api/hud-styles/${mineId}/assets/${uploaded.body.file}`;
+    assert.equal((await call(P2, 'GET', assetUrl, undefined, { raw: true })).status, 404);
+    assert.equal((await call(P1, 'GET', assetUrl, undefined, { raw: true })).status, 200);
+    assert.equal((await call(GUEST, 'DELETE', assetUrl)).status, 404);
+    assert.equal((await call(P1, 'DELETE', assetUrl)).status, 200);
+    const copy = await call(P1, 'POST', `/api/hud-styles/${mineId}/duplicate`);
+    assert.equal(copy.status, 201, copy.text);
+    assert.equal((await call(P2, 'DELETE', `/api/hud-styles/${copy.body.id}`)).status, 404);
+    assert.equal((await call(P1, 'DELETE', `/api/hud-styles/${copy.body.id}`)).status, 200);
+    // the shared branding of the house is not theirs either
+    assert.equal((await call(P1, 'POST', '/api/hud-styles/from-branding', { branding: brandingId })).status, 404);
+    const preview = await call(GUEST, 'POST', '/api/hud-styles/preview', { style: style('Vorschau') }, { raw: true });
+    assert.equal(preview.status, 200, 'the free preview works for guests');
+    // briefing: never a paid run without an approved amount; the estimate never fails as a server error
+    assert.ok([200, 403, 503].includes((await call(P1, 'POST', '/api/hud-styles/briefing/estimate', { textLength: 40 })).status));
+    const briefing = await call(P1, 'POST', '/api/hud-styles/from-briefing', { text: 'Neon-Magenta und Cyan fuer eine Late-Night-Show' });
+    assert.ok([403, 409, 503].includes(briefing.status), `from-briefing without maxUsd: ${briefing.status}`);
+    assert.equal((await call(P1, 'DELETE', `/api/hud-styles/${mineId}`)).status, 200);
+    assert.equal((await api(`/api/hud-styles/${houseId}`, { method: 'DELETE', as: ADMIN })).status, 200);
+  }
   // influencers: participants and guests have their own; the character sheet (paid) and its proposals follow the same edit rights
   {
     const influencers = iso.load('lib/influencers');
