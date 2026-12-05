@@ -64,7 +64,7 @@ assert.equal(standard.slots.wire, 'NEWS WIRE');
 assert.match(page(standard), /class="ticker-cat-label">TOP STORY<\/div>/);
 assert.match(page(standard), /class="crawl-cap">NEWS WIRE<\/div>/);
 assert.equal(standard.slots.headlines[0], standard.lines[0].words.map((word) => word.text).join(' '));
-assert.ok(!page(standard).includes('id="news-guest"'), 'no guest frame without guest cuts');
+assert.ok(!page(standard).includes('id="news-guest"'), 'the style has no empty picture-in-picture frame');
 const escaped = graphicsLib.prepareGraphics(input, { theme: 'news', accent: '#119988', slots: {
   show: 'A & "B" <tag>\u0001', channel: 'S & Co', lead: 'GU · ANCHOR', guest: 'GUEST', headlines: 'First & "line"\nSecond line'
 } }).graphics;
@@ -143,17 +143,33 @@ const guests = graphicsLib.prepareGraphics({ ...input, cast: { lead: 'GU', guest
 ] }, { theme: 'news' }).graphics;
 assert.equal(guests.slots.guest, 'CLAUDIA');
 assert.equal(guests.slots.lead, 'GU');
-assert.ok(page(guests).includes('id="news-guest"'));
+assert.equal(guests.hasGuest, true);
+assert.ok(!page(guests).includes('id="news-guest"'), 'no empty guest frame covers the picture on guest and duet cuts');
+assert.ok(!page(guests).includes('orbit-box'));
 const guest = pageSandbox(page(guests));
-guest.draw(2); assert.equal(guest.elements['news-guest'].hidden, true);
-guest.draw(5); assert.equal(guest.elements['news-guest'].hidden, false);
-assert.equal(guest.elements['news-lead'].textContent, 'CLAUDIA');
-guest.draw(9); assert.equal(guest.elements['news-guest'].hidden, false);
-assert.equal(guest.elements['news-lead'].textContent, 'GU');
-guest.draw(2); assert.equal(guest.elements['news-guest'].hidden, true);
+guest.draw(2); assert.equal(guest.elements['news-lead'].textContent, 'GU');
+guest.draw(5); assert.equal(guest.elements['news-lead'].textContent, 'CLAUDIA', 'a solo of the guest names the guest');
+guest.draw(9); assert.equal(guest.elements['news-lead'].textContent, 'GU & CLAUDIA', 'a duet names both');
+guest.draw(2); assert.equal(guest.elements['news-lead'].textContent, 'GU', 'reverse seek returns to the lead');
 const end = pageSandbox(page(guests, 60));
 end.draw(5); assert.equal(end.elements['l-news'].hidden, true);
-assert.equal(end.elements['news-guest'].hidden, true);
+// a guest line over a story clip (no guest cut): the voice of the line names the singer
+const sung = input.lines.find((line) => line.start >= 0.5 && line.end <= 3.9) || input.lines[0];
+const choir = graphicsLib.prepareGraphics({ ...input, cast: { lead: 'GU', guest: 'CLAUDIA' },
+  lines: input.lines.map((line) => line === sung ? { ...line, voice: 'choir' } : line),
+  cuts: [{ start: 0, end: 64, kind: 'story' }] }, { theme: 'news' }).graphics;
+assert.equal(choir.lines.find((line) => line.start === sung.start).voice, 'choir');
+assert.equal(choir.hasGuest, true);
+const story = pageSandbox(page(choir));
+story.draw(sung.start + 0.05); assert.equal(story.elements['news-lead'].textContent, 'CLAUDIA', 'a guest line names the guest');
+const after = choir.lines.find((line) => line.start >= sung.end && !line.voice);
+if (after) { story.draw(after.start + 0.05); assert.equal(story.elements['news-lead'].textContent, 'GU'); }
+// other styles keep their line data unchanged
+const plain = graphicsLib.prepareGraphics({ ...input, lines: input.lines.map((line) => line === sung ? { ...line, voice: 'choir' } : line) }, { theme: 'kuble' }).graphics;
+assert.ok(plain.lines.every((line) => !('voice' in line)));
+// without a guest name the lead stays
+const noName = graphicsLib.prepareGraphics({ ...input, lines: input.lines.map((line) => line === sung ? { ...line, voice: 'choir' } : line) }, { theme: 'news' }).graphics;
+assert.equal(noName.hasGuest, false);
 const built = post.buildPostArgs({ listFile: 'l', songFile: 's', outFile: 'o', graphics: guests, params: { grain: 0.35 } });
 assert.match(built.filter, /colorspace=bt709/);
 console.log('test-music-video-hud-news.js: ok');
