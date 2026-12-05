@@ -183,7 +183,7 @@ async function main() {
   } finally { store.readSessionAccess = readAccess; assets.valueFromAsset = valueFromAsset; assets.assetFilePath = assetFilePath; await fs.rm(tmp, { recursive: true, force: true }); }
 
   // The real participant budget implementation rejects the request before either paid provider starts.
-  const realBudget = budgetLib.createBudget({ index: { refresh: async () => {}, spent: () => 0 },
+  const realBudget = budgetLib.createBudget({ index: { refresh: async () => {}, spent: () => 0, teamSpent: () => 0, creditUsedMusd: () => 0, spentByKey: () => 0 },
     teams: () => ({ membershipsOf: () => [{ budgetUsd: 0.001, budgetStart: '2026-01-01' }] }) });
   const low = fixture({ budget: realBudget }); const lowApi = await api(low.service);
   const denied = await lowApi('/from-briefing', input(), { who: participant });
