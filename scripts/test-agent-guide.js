@@ -9,7 +9,7 @@ const { createProtocol } = require('../lib/mcp/protocol');
 
 // Fixed contract includes the parallel workflow and influencer tool packages.
 const TOOL_NAMES = new Set([
-  'get_guide', 'list_templates', 'list_workflows', 'get_workflow', 'list_node_types',
+  'list_hud_styles', 'get_hud_style', 'get_guide', 'list_templates', 'list_workflows', 'get_workflow', 'list_node_types',
   'estimate_run', 'get_run', 'upload_asset', 'create_from_template', 'create_workflow',
   'edit_workflow', 'run_workflow', 'cancel_run', 'suno_status', 'suno_library', 'suno_audio',
   'resume_run', 'get_workflow_results', 'get_workflow_costs', 'delete_result_entry', 'duplicate_workflow',

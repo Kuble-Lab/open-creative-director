@@ -960,6 +960,10 @@
               hidden: !graphLib.canConvertMotionHtml(reg, ctx.graph, node.id)
             };
           }
+          // Style of the HUD music video: "Styles…" opens the editor of the person's own styles (hud-styles-ui.js); a style
+          // chosen there with "Use for this node" becomes the value of the field.
+          const hudStyleAction = OCD.hudStyles ? OCD.hudStyles.fieldAction(node, param, { value: effective[param.id], onUse: (id) => cb.onParam && cb.onParam(node.id, param.id, id, { commit: true }) }) : null;
+          if (hudStyleAction) fieldOptions.action = hudStyleAction;
           const hint = ui.paramHint(def.type, param.id);
           if (hint) fieldOptions.hint = hint;
           const fieldEl = ui.field(ui.paramLabel(param.id), widget.el, fieldOptions);

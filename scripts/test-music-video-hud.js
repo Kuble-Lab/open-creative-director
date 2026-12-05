@@ -1416,7 +1416,9 @@ async function testNode(binaries, group) {
   assert.equal(def.params.find((param) => param.id === 'theme').default, 'auto');
   assert.equal(real.normalizeParams(def, { theme: 'kuble' }).theme, 'kuble');
   assert.equal(real.normalizeParams(def, { theme: 'hud' }).theme, 'hud');
-  assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { theme: 'neon' })), ['param theme: "neon" is not a valid option']);
+  assert.equal(def.params.find((param) => param.id === 'theme').optionsSource, 'hud-styles');
+  assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { theme: 'u-own-1234' })), [], 'saved style ids use the dynamic list');
+  await assert.rejects(() => def.preflight({ theme: 'neon' }, {}), (err) => err.code === 'HUD_STYLE_INVALID');
   assert.equal(def.params.find((param) => param.id === 'accent').kind, 'color');
   assert.equal(real.normalizeParams(def, { grain: 7 }).grain, 1);
   assert.equal(real.normalizeParams(def, { glitch: -2 }).glitch, 0);
@@ -1677,6 +1679,23 @@ async function testNode(binaries, group) {
 
     /* the style: the parameter reaches the page, the post-pass and the log; it wins over the field of the plan (as the accent does) */
     if (group === 'style') {
+      const styleStore = require('../lib/hud-styles');
+      const savedStyle = await styleStore.createStyle({ label: 'Node test', base: 'news', accent: '#123456', slots: { channel: 'TEST CHANNEL' } });
+      try {
+        reset();
+        const video = await baseVideo(10);
+        await exec(makeCtx(), { video, audio: song, graphics: textValue(planFor(8)) }, { theme: savedStyle.id, quality: 'draft', effects: 'off', endcard: false });
+        assert.ok(submits[0].html.includes(`data-style="${savedStyle.id}"`));
+        assert.ok(submits[0].html.includes('--acc:#123456'));
+        assert.ok(submits[0].html.includes('TEST CHANNEL'));
+        const styleData = JSON.parse(/window\.__HUD_DATA=(.*?);<\/script>/s.exec(submits[0].html)[1]).graphics;
+        assert.equal(styleData.style.id, savedStyle.id);
+        assert.equal(styleData.theme, 'news');
+        const before = await def.cacheStamp(real.normalizeParams(def, { theme: savedStyle.id }), makeCtx());
+        await styleStore.updateStyle(savedStyle.id, { accent: '#654321' });
+        const after = await def.cacheStamp(real.normalizeParams(def, { theme: savedStyle.id }), makeCtx());
+        assert.notEqual(before.style, after.style, 'changing the saved style invalidates the render');
+      } finally { await styleStore.deleteStyle(savedStyle.id); }
       reset();
       const video = await baseVideo(10);
       const ctx = makeCtx();

@@ -375,7 +375,7 @@ async function run(iso, holder) {
 
   /* ============ R: rights and visibility ============ */
 
-  const readNames = ['estimate_run', 'get_guide', 'get_influencer', 'get_influencer_site', 'get_run', 'get_workflow', 'get_workflow_costs', 'get_workflow_results', 'list_influencers', 'list_node_types', 'list_templates', 'list_workflows', 'suno_audio', 'suno_library', 'suno_status'];
+  const readNames = ['estimate_run', 'get_guide', 'get_hud_style', 'get_influencer', 'get_influencer_site', 'get_run', 'get_workflow', 'get_workflow_costs', 'get_workflow_results', 'list_hud_styles', 'list_influencers', 'list_node_types', 'list_templates', 'list_workflows', 'suno_audio', 'suno_library', 'suno_status'];
   const startNames = ['add_influencer_image', 'add_influencer_site_item', 'cancel_run', 'create_from_template', 'create_influencer', 'create_workflow', 'delete_result_entry', 'duplicate_workflow', 'edit_workflow', 'publish_influencer_site', 'remove_influencer_site_item', 'resume_run', 'run_workflow', 'update_influencer', 'update_influencer_site', 'upload_asset'];
   const readList = (await rpc(reader.secret, 'tools/list')).json.result.tools;
   assert.deepEqual(readList.map((item) => item.name), readNames, 'a read key lists the reading tools only');
