@@ -102,6 +102,32 @@ async function main() {
     assert.equal(process.env.GEMINI_API_KEY, undefined);
     assert.deepEqual(JSON.parse(await fsp.readFile(file, 'utf8')), {});
 
+    // Juice key (node design.juice): whitelisted, stored with mode 600, masked, mirrored into the environment that lib/juice.js reads on every request;
+    // the value in the settings wins over the server environment, removing it falls back to the environment
+    assert.ok(SETTING_NAMES.includes('JUICE_API_KEY'));
+    {
+      const juiceFile = path.join(directory, 'juice-settings.json');
+      const juiceEnv = { JUICE_API_KEY: 'ms_live_env_only_fallback_0000' };
+      const juiceStore = createSettingsStore({ file: juiceFile, env: juiceEnv });
+      juiceStore.loadSettings();
+      const client = require('../lib/juice').createClient({ env: juiceEnv });
+      assert.equal(client.hasKey(), true, 'the environment key counts');
+      assert.deepEqual(juiceStore.listSettingsStatus().find((entry) => entry.name === 'JUICE_API_KEY'), { name: 'JUICE_API_KEY', source: 'env', masked: 'ms_l…0000' });
+      juiceStore.setSetting('JUICE_API_KEY', ' ms_live_from_settings_not_real_1234 ');
+      assert.equal(juiceEnv.JUICE_API_KEY, 'ms_live_from_settings_not_real_1234', 'the settings win and are used without a restart');
+      const status = juiceStore.listSettingsStatus().find((entry) => entry.name === 'JUICE_API_KEY');
+      assert.deepEqual(status, { name: 'JUICE_API_KEY', source: 'settings', masked: 'ms_l…1234' });
+      assert.ok(!JSON.stringify(juiceStore.listSettingsStatus()).includes('from_settings_not_real'), 'the status never carries the key');
+      assert.equal(fs.statSync(juiceFile).mode & 0o777, 0o600);
+      juiceStore.setSetting('JUICE_API_KEY', '');
+      assert.equal(juiceEnv.JUICE_API_KEY, 'ms_live_env_only_fallback_0000', 'removing the setting falls back to the environment');
+      const bare = {};
+      const bareStore = createSettingsStore({ file: path.join(directory, 'juice-bare.json'), env: bare });
+      bareStore.loadSettings();
+      assert.equal(require('../lib/juice').createClient({ env: bare }).hasKey(), false);
+      assert.match(require('../lib/juice').message('key', 'de'), /Einstellungen → Dienste/);
+    }
+
     // plain on/off switches: a default, a whitelist, stored under "preferences", never in the key list
     assert.equal(settings.getPreference('askVideoModel'), true, 'the video model is asked by default');
     assert.deepEqual(settings.listPreferences(), { askVideoModel: true, higgsfieldUsdPerCredit: null, magnificUsdPerCredit: null });

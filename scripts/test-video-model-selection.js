@@ -503,6 +503,17 @@ async function run(iso) {
 
   // ============ 11. the admin switch ============
   assert.equal((await api('/api/settings/preferences', { method: 'PUT', as: P1, json: { name: 'askVideoModel', value: false } })).status, 403);
+  // the Juice key: only admins may set or remove it, and no answer carries it in plain text
+  const juiceSecret = 'ms_live_route_test_not_real_9876';
+  assert.equal((await api('/api/settings', { method: 'PUT', as: P1, json: { name: 'JUICE_API_KEY', value: juiceSecret } })).status, 403);
+  assert.equal((await api('/api/settings', { as: P1 })).status, 403);
+  const juiceSet = await api('/api/settings', { method: 'PUT', as: ADMIN, json: { name: 'JUICE_API_KEY', value: juiceSecret } });
+  assert.equal(juiceSet.status, 200);
+  assert.deepEqual(juiceSet.body.keys.find((entry) => entry.name === 'JUICE_API_KEY'), { name: 'JUICE_API_KEY', source: 'settings', masked: 'ms_l…9876' });
+  assert.ok(!JSON.stringify(juiceSet.body).includes('route_test_not_real'));
+  assert.ok(!JSON.stringify((await api('/api/settings', { as: ADMIN })).body).includes('route_test_not_real'));
+  assert.equal((await api('/api/settings', { method: 'PUT', as: P1, json: { name: 'JUICE_API_KEY', value: '' } })).status, 403, 'a participant cannot remove it');
+  assert.equal((await api('/api/settings', { method: 'PUT', as: ADMIN, json: { name: 'JUICE_API_KEY', value: '' } })).status, 200);
   assert.equal((await api('/api/settings/preferences', { method: 'PUT', as: ADMIN, json: { name: 'other', value: false } })).status, 400);
   assert.equal((await api('/api/settings/preferences', { method: 'PUT', as: ADMIN, json: { name: 'askVideoModel', value: 'no' } })).status, 400);
   assert.equal((await api('/api/settings', { as: ADMIN })).body.preferences.askVideoModel, true, 'default: on');
