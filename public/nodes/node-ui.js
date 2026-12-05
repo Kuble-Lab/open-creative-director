@@ -891,9 +891,14 @@
     return el('audio', { class: 'nv-media nv-media-audio', src: url, controls: true, preload: 'metadata' });
   }
 
-  // A document (PDF, TXT, MD) is not played: a chip with the name, the size and the pages, and a link that opens the file.
+  // Documents keep their download URL; only local HTML assets have a sandboxed inline preview route.
   function isDocumentValue(value) {
     return Boolean(value) && value.type === 'document' && typeof value.url === 'string';
+  }
+
+  function documentPreviewUrl(value) {
+    if (!isDocumentValue(value) || !/^\/?assets\/[^?#]+\.html$/i.test(value.url)) return '';
+    return api.rel(value.url.replace(/^\/?assets\//i, '/preview/assets/'));
   }
 
   function sizeText(bytes) {
@@ -918,10 +923,65 @@
     const detail = documentDetail(value);
     if (detail) text.append(el('div', { class: 'nv-doc-detail', text: detail }));
     chip.append(text);
+    const previewUrl = documentPreviewUrl(value);
+    if (previewUrl) {
+      const preview = el('a', { class: 'nv-doc-preview-open nv-nodrag', href: previewUrl, target: '_blank', rel: 'noopener noreferrer', text: T('nodes.document.preview') });
+      preview.addEventListener('click', (event) => event.stopPropagation());
+      chip.append(preview);
+    }
     const open = el('a', { class: 'nv-doc-open nv-nodrag', href: api.rel(value.url), target: '_blank', rel: 'noopener', title: T('nodes.document.open'), 'aria-label': T('nodes.document.open') }, icon('fullscreen', 13));
     open.addEventListener('click', (event) => event.stopPropagation());
     chip.append(open);
     return chip;
+  }
+
+  function documentPreviewElement(value) {
+    const src = documentPreviewUrl(value);
+    if (!src) return documentElement(value);
+    const wrap = el('div', { class: 'nv-doc-preview nv-nodrag' }, documentElement(value));
+    const controls = el('div', { class: 'nv-doc-controls', role: 'group', 'aria-label': T('nodes.document.viewport') });
+    const viewport = el('div', { class: 'nv-doc-viewport' });
+    const stage = el('div', { class: 'nv-doc-stage' });
+    const frame = el('iframe', {
+      class: 'nv-doc-frame', sandbox: 'allow-scripts', referrerpolicy: 'no-referrer', loading: 'lazy',
+      title: T('nodes.document.previewTitle', { name: value.name || value.file || 'HTML' }), height: '800'
+    });
+    let width = 1280;
+    const buttons = [];
+    function fit() {
+      const scale = Math.min(1, (viewport.clientWidth || 320) / width);
+      frame.style.width = `${width}px`;
+      frame.style.transform = `scale(${scale})`;
+      stage.style.width = `${width * scale}px`;
+      stage.style.height = `${800 * scale}px`;
+    }
+    for (const [key, pixels] of [['desktop', 1280], ['mobile', 390]]) {
+      const button = el('button', { type: 'button', class: 'nv-doc-device', text: T(`nodes.document.${key}`), 'aria-pressed': String(width === pixels) });
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        width = pixels;
+        buttons.forEach(([other, size]) => other.setAttribute('aria-pressed', String(width === size)));
+        fit();
+      });
+      buttons.push([button, pixels]);
+      controls.append(button);
+    }
+    stage.append(frame);
+    viewport.append(stage);
+    wrap.append(controls, viewport);
+    frame.addEventListener('load', fit);
+    // Set the sandbox before navigation. Never use srcdoc or grant the generated page the app's origin.
+    frame.setAttribute('src', src);
+    if (typeof global.ResizeObserver === 'function') {
+      const observer = new global.ResizeObserver(() => {
+        // Removal produces a zero-size notification; release discarded result/history previews.
+        if (!wrap.isConnected) observer.disconnect();
+        else fit();
+      });
+      observer.observe(viewport);
+    }
+    fit();
+    return wrap;
   }
 
   // Renders output values into a container: image/video/audio players, text, numbers, list grids.
@@ -2277,7 +2337,9 @@
     thumbUrl,
     isMediaValue,
     isDocumentValue,
+    documentPreviewUrl,
     documentElement,
+    documentPreviewElement,
     renderValue,
     paramWidget,
     promptFieldOptions,
