@@ -46,7 +46,7 @@ assert.equal(on.led, true);
 assert.equal(on.filter.split('[0:v]').length, 2, 'the chunks are read once');
 assert.ok(on.filter.indexOf('[ledout]') < on.filter.indexOf('noise='), on.filter);
 assert.ok(on.filter.includes('scale=320:180:flags=area'), on.filter);
-for (const theme of ['kuble', 'camcorder', 'zine']) {
+for (const theme of ['kuble', 'camcorder', 'zine', 'news']) {
   const filter = postLib.buildPostArgs({ ...base, graphics: { ...graphics, theme }, params: { effects: 'strong', led_screen: 'on' } }).filter;
   assert.equal(filter.split('[0:v]').length, 2, `${theme}: the chunks are read once`);
   assert.ok(filter.includes('[ledout]'), `${theme}: the wall is in the graph`);
