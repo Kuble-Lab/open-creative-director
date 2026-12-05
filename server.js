@@ -166,8 +166,9 @@ app.use('/assets', (req, res, next) => {
     /* an undecodable path is refused by the handlers below */
   }
   if (/\.svg$/i.test(name)) res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
-  // An uploaded document (PDF, TXT, MD) is downloaded, never shown as a page of the app's origin.
-  if (/\.(pdf|txt|md)$/i.test(name)) res.setHeader('Content-Disposition', 'attachment');
+  // Uploaded documents and generated HTML download as files, never as active pages of the app's origin.
+  if (/\.(pdf|txt|md|html)$/i.test(name)) res.setHeader('Content-Disposition', 'attachment');
+  if (/\.html$/i.test(name)) res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   next();
 });
 // ?w=<width> on an image asset: a small copy instead of the original (lib/thumbnails.js), for lists and previews. Runs

@@ -346,6 +346,7 @@ const COST_TYPE_KEYS = {
   video: 'costs.videos',
   motion: 'costs.motion',
   brain: 'costs.brain',
+  juice: 'costs.juice',
   higgsfield: 'costs.higgsfield',
   speech: 'costs.speech',
   music: 'costs.music'
