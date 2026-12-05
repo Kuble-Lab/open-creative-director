@@ -1791,7 +1791,7 @@ async function testDefinition() {
   });
   assert.deepEqual(def.params.find((param) => param.id === 'theme').options, ['hud', 'kuble', 'camcorder', 'zine', 'news'], 'the planner writes one of the three styles (auto is for the renderer)');
   assert.deepEqual(def.params.find((param) => param.id === 'hud_language').options, ['en', 'de', 'es']);
-  assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { theme: 'neon', hud_language: 'fr' })), ['param theme: "neon" is not a valid option', 'param hud_language: "fr" is not a valid option']);
+  assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { theme: 'neon', hud_language: 'fr' })), ['param hud_language: "fr" is not a valid option']);
   assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { theme: 'kuble', hud_language: 'de' })), []);
   for (const id of ['cuts_per_minute', 'max_units', 'lipsync_seconds_per_minute', 'motion_share', 'clip_seconds']) {
     const param = def.params.find((item) => item.id === id);
@@ -2250,6 +2250,25 @@ async function testNode() {
     // the settings of the test songs (MIXED: stills, clips and sung windows); the defaults, where every unit moves, have a block of their own
     const exec = (ctx, ins, raw = {}) =>
       def.execute(ctx, ins, real.normalizeParams(def, { model: 'anthropic/claude-opus-5.5', motion_share: MIXED.motionShare, max_units: MIXED.maxUnits, ...raw }));
+
+    /* Saved custom style: the prompt uses the base and label, the graphics carry a portable snapshot. */
+    {
+      const styles = require('../lib/hud-styles');
+      const savedStyle = await styles.createStyle({ label: 'My test broadcast', base: 'news', accent: '#123456' });
+      try {
+        reset();
+        const result = await exec(makeCtx(), inputs(), { theme: savedStyle.id });
+        const graphics = JSON.parse(result.variants[0].graphics.value);
+        assert.equal(graphics.theme, 'news');
+        assert.equal(graphics.style.id, savedStyle.id);
+        assert.equal(graphics.accent, '#123456');
+        assert.ok(graphics.hud.ticker.includes('LOOK: My test broadcast'));
+        assert.ok(calls[0].system.includes(hudPlan.systemPrompt({ theme: 'news', needShort: false })));
+        assert.ok(calls[0].prompt.includes('LOOK: My test broadcast'));
+        await styles.deleteStyle(savedStyle.id);
+        assert.equal(graphicsLib.normalizeGraphics(graphics).graphics.style.id, savedStyle.id, 'saved plan survives deletion');
+      } finally { await styles.deleteStyle(savedStyle.id).catch(() => {}); }
+    }
 
     /* a good answer: one request, every output, the slices of the song */
     {

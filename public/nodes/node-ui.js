@@ -543,6 +543,12 @@
         ? { ...standard, value: '', label: T('nodes.option.defaultNamed', { name: standard.label }) }
         : { value: '', label: source.state === 'loading' ? T('nodes.option.loading') : source.state === 'error' ? T('nodes.option.unavailable') : T('nodes.option.default') });
     }
+    // A param with fixed options and a list from the app (the style of the HUD: `auto` and the built-in styles, then a person's own styles):
+    // the fixed options the list does not name come first, with their translated names.
+    if (param.optionsSource && Array.isArray(param.options)) {
+      const fixed = param.options.map(String).filter((value) => !options.some((option) => option.value === value));
+      options.unshift(...fixed.map((value) => ({ value, label: optionLabelOf(param, value) })));
+    }
     // a value that is not offered (an old one, or one of `hiddenOptions`, such as festival) stays visible with its translated name
     if (current !== '' && !options.some((option) => option.value === current)) options.push({ value: current, label: param.options ? optionLabelOf(param, current) : current });
     return options;

@@ -1627,6 +1627,8 @@ app.get('/api/gts/search', async (req, res) => {
   }
 });
 
+require('./lib/hud-style-routes').registerHudStyleRoutes(app);
+
 app.get('/api/brandings', async (req, res) => {
   try {
     // What the caller may see: participants and guests their own, internal people the shared ones and their own, admins all.
