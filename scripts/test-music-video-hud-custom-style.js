@@ -186,11 +186,11 @@ assert.match(postFilter('zine', { glitch: 'rgb' }), /rgbashift=/);
 for (const changes of [{ glitch: 'evil' }, { grain: 3 }, { grain: NaN }, { vignette: 'PI/9' }, { bloom: {} }]) invalid(() => check({ post: changes }));
 invalid(() => post.buildPostArgs({ listFile: 'l', songFile: 's', outFile: 'o', graphics: { ...graphics, style: seed('news', { post: { glitch: 'evil' } }) } }));
 
-// Existing tests pin the four older styles. Pin News too, captured using HEAD's unmodified builder/normaliser.
+// Existing tests pin the four older styles. Pin News too, captured using main's unmodified builder/normaliser (after #204).
 const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const standard = graphicsLib.prepareGraphics(input, { theme: 'news' }).graphics;
-assert.equal(hash(page(standard, { effects: 'off', karaoke: true })), 'c8228444b95849d93e2205a690c0d7204b8c4d90f73a84a9f9cd1843c2b348ea');
-assert.equal(hash(page(standard, { effects: 'strong', karaoke: true })), 'e1a777fc6243092dca19b2db88ea2f9050a51221fed14442487d88452e19c2a2');
+assert.equal(hash(page(standard, { effects: 'off', karaoke: true })), '76b469b699b2542999658e166db22f00f7a3b72fe34044336884df8da35ff3c8');
+assert.equal(hash(page(standard, { effects: 'strong', karaoke: true })), '668fdce2d850f8f185ef2bb3bb8e4107588253e7771d0d0c0f409c49e4f9d5ff');
 const padded = Buffer.alloc(Math.floor(custom.LIMITS.fonts / 2));
 fontBytes.copy(padded);
 const largeFont = { ...font, data: `data:font/ttf;base64,${padded.toString('base64')}` };
