@@ -414,6 +414,14 @@
           variants.append(el('div', { class: 'nv-history-choice' }, button, mark));
         });
         item.append(variants);
+        (entry.variants || []).forEach((variant, index) => {
+          const documents = Object.values(variant).flatMap((value) => OCD.preview.leaves(value)).filter((value) => ui.documentPreviewUrl(value));
+          if (!documents.length) return;
+          const previews = el('div', { class: 'nv-history-documents' });
+          if (entry.variants.length > 1) previews.append(el('div', { class: 'nv-pv-label', text: ui.T('nodes.compare.variant', { n: index + 1 }) }));
+          documents.forEach((value) => previews.append(ui.documentPreviewElement(value)));
+          item.append(previews);
+        });
         if (selectedEntry) item.append(el('span', { class: 'nv-history-badge', text: ui.T('nodes.history.selected') }));
         // "Delete" for this entry (asked about first, see the run controller); not offered while a run is active
         if (cb.run.deleteResult) {

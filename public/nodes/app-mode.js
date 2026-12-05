@@ -1981,6 +1981,8 @@
         const toSite = OCD.preview.siteButton(leaf);
         if (toSite) tools.append(toSite);
         cell.append(tools);
+      } else if (ui.documentPreviewUrl(leaf)) {
+        cell.append(ui.documentPreviewElement(leaf));
       } else if (leaf.type === 'text') {
         const text = el('div', { class: 'nv-appleaf-text nv-scroll', text: leaf.value });
         cell.append(text, el('div', { class: 'nv-appleaf-tools' }, OCD.preview.copyButton(() => leaf.value)));
@@ -1994,6 +1996,10 @@
     function galleryTile(item, position, onOpen) {
       const leaf = item.value;
       const tile = el('figure', { class: `nv-appgal-tile is-${leaf.type}`, dataset: { node: item.node } });
+      if (ui.documentPreviewUrl(leaf)) {
+        tile.append(ui.documentPreviewElement(leaf), el('figcaption', { class: 'nv-appgal-label', text: item.label, title: item.label }));
+        return tile;
+      }
       const frame = el('div', { class: 'nv-appgal-frame' });
       if (OCD.preview.isMedia(leaf)) {
         const media = OCD.preview.mediaNode(leaf, { scrolling: true, thumbWidth: 640 });

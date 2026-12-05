@@ -17,9 +17,9 @@
   /* ---------- value helpers ---------- */
 
   const isMedia = (value) => Boolean(value) && MEDIA_TYPES.includes(value.type) && typeof value.url === 'string';
-  // A document (PDF, TXT, MD) is not shown in the viewer: the card holds a chip with its name, size and pages, and a link.
+  // HTML assets are viewable in an opaque-origin iframe; other documents keep their file chip.
   const isDocument = (value) => Boolean(value) && value.type === 'document' && typeof value.url === 'string';
-  const isViewable = (value) => isMedia(value) || (Boolean(value) && (value.type === 'text' || value.type === 'number'));
+  const isViewable = (value) => isMedia(value) || Boolean(ui.documentPreviewUrl(value)) || (Boolean(value) && (value.type === 'text' || value.type === 'number'));
 
   // A result with an alpha channel (a cutout, WP33b) shows a chequerboard behind it: the class goes on the element that carries the media.
   const hasAlpha = (value) => Boolean(value) && value.alpha === true && (value.type === 'video' || value.type === 'image');
@@ -281,12 +281,13 @@
         const first = viewItems.length;
         for (const leaf of leaves(single)) if (isViewable(leaf)) viewItems.push({ value: leaf, label });
         entries.push({ kind: 'list', label, list, first });
+      } else if (isDocument(single)) {
+        entries.push({ kind: 'document', label, value: single });
+        if (isViewable(single)) viewItems.push({ value: single, label });
       } else if (isViewable(single)) {
         const isPoster = poster !== null && single === poster;
         if (!isPoster) entries.push({ kind: 'single', label, value: single, index: viewItems.length, poster: single.type === 'model3d' ? poster : null });
         viewItems.push({ value: single, label, poster: single.type === 'model3d' ? poster : null });
-      } else if (isDocument(single)) {
-        entries.push({ kind: 'document', label, value: single });
       }
     }
     const open = (index) => openViewer(viewItems, index, { title: options.title });
@@ -300,7 +301,7 @@
       }
       const body = el('div', { class: 'nv-pv-body' });
       if (entry.kind === 'single') renderSingle(body, entry.value, () => open(entry.index), entry.poster);
-      else if (entry.kind === 'document') body.append(ui.documentElement(entry.value));
+      else if (entry.kind === 'document') body.append(ui.documentPreviewElement(entry.value));
       else renderGrid(body, entry.list, entry.first, open);
       holder.append(body);
       container.append(holder);
@@ -371,6 +372,11 @@
     const shown = list.slice(0, GRID_LIMIT);
     let index = firstIndex;
     shown.forEach((item) => {
+      if (ui.documentPreviewUrl(item)) {
+        grid.append(el('div', { class: 'nv-pv-document' }, ui.documentPreviewElement(item)));
+        index += 1;
+        return;
+      }
       const cell = el('button', { type: 'button', class: 'nv-pv-cell' });
       if (isViewable(item)) {
         const at = index;
@@ -501,7 +507,7 @@
     function show() {
       stopMedia();
       stage.textContent = '';
-      stage.classList.remove('is-zoomed', 'has-model');
+      stage.classList.remove('is-zoomed', 'has-model', 'has-document');
       zoom.scale = 1;
       zoom.x = 0;
       zoom.y = 0;
@@ -524,12 +530,15 @@
       } else if (value.type === 'model3d') {
         stage.classList.add('has-model');
         stage.append(modelNode(value, { poster: item.poster, large: true }));
+      } else if (isDocument(value)) {
+        stage.classList.add('has-document');
+        stage.append(ui.documentPreviewElement(value));
       } else if (value.type === 'text') {
         stage.append(el('pre', { class: 'nv-viewer-text nv-scroll', text: value.value }));
       } else {
         stage.append(el('div', { class: 'nv-viewer-number', text: String(value.value) }));
       }
-      if (isMedia(value)) {
+      if (isMedia(value) || isDocument(value)) {
         actions.append(downloadLink(value, 'nv-viewer-btn'));
         const toSite = siteButton(value, 'nv-viewer-btn');
         if (toSite) actions.append(toSite);

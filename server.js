@@ -196,13 +196,9 @@ async function sendAsset(req, res, next, handler, decodedPath, privateCache) {
   }
   return handler(req, res, next);
 }
-app.use('/assets', async (req, res, next) => {
+async function checkAssetAccess(req, res, next) {
   const viewer = access.viewerOf(req);
-  if (!viewer.active) {
-    let decoded = '';
-    try { decoded = decodeURIComponent(String(req.path || '')); } catch (_) { return assetStatic(req, res, next); }
-    return sendAsset(req, res, next, assetStatic, decoded, false);
-  }
+  if (!viewer.active) return next();
   // The static handler decodes the path itself and would follow ".." inside the assets folder into another
   // session, so the decoded path must be a plain /<sessionId>/<file...> without dot segments or a second layer of escapes.
   let decodedPath = '';
@@ -226,7 +222,35 @@ app.use('/assets', async (req, res, next) => {
   } catch (_) {
     return res.sendStatus(404);
   }
-  return sendAsset(req, res, next, assetStaticPrivate, decodedPath, true);
+  return next();
+}
+app.use('/assets', checkAssetAccess, (req, res, next) => {
+  const privateCache = access.viewerOf(req).active;
+  let decoded = '';
+  try { decoded = decodeURIComponent(String(req.path || '')); } catch (_) { return assetStatic(req, res, next); }
+  return sendAsset(req, res, next, privateCache ? assetStaticPrivate : assetStatic, decoded, privateCache);
+});
+
+// The response sandbox also applies in a new tab: scripts run in an opaque origin without app storage or cookies.
+const previewStatic = express.static(PATHS.assetsDir, {
+  cacheControl: false,
+  setHeaders: (res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src data: blob: https://images.tryjuice.ai https://designs.tryjuice.ai; media-src https://images.tryjuice.ai https://designs.tryjuice.ai; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+  }
+});
+app.use('/preview/assets', checkAssetAccess, (req, res, next) => {
+  if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(404);
+  let decoded;
+  try { decoded = decodeURIComponent(req.path); } catch (_) { return res.sendStatus(404); }
+  const segments = decoded.split('/').slice(1);
+  if (!/\.html$/i.test(decoded) || decoded.includes('%') || segments.length < 2 || !store.isValidId(segments[0]) ||
+    segments.some((part) => !part || part === '.' || part === '..' || /[\\\0]/.test(part))) return res.sendStatus(404);
+  return previewStatic(req, res, (err) => err ? next(err) : res.sendStatus(404));
 });
 
 const PUBLIC_REF_MIME = {
