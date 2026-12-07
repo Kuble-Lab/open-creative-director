@@ -163,7 +163,7 @@ async function main() {
 
     /* ---------- registry ---------- */
     {
-      const types = ['fal.upscale_image', 'fal.upscale_video', 'fal.kling_lipsync', 'fal.kling_avatar', 'fal.flux3max_video', 'fal.flux3max_keyframes', 'fal.h3_video', 'fal.h3_reference', 'fal.h3_lipsync', 'fal.h3_camera', 'fal.h3_extend', 'fal.h3_insert', 'fal.h3_3d', 'fal.h3_style', 'fal.depth_map', 'fal.image_to_3d', 'fal.remove_background', 'fal.video_segment', 'fal.video_edit', 'fal.model'];
+      const types = ['fal.upscale_image', 'fal.upscale_video', 'fal.kling_lipsync', 'fal.kling_avatar', 'fal.happy_wan_video', 'fal.happy_wan_reference', 'fal.happy_wan_edit', 'fal.happy_wan_extend', 'fal.flux3max_video', 'fal.flux3max_keyframes', 'fal.h3_video', 'fal.h3_reference', 'fal.h3_lipsync', 'fal.h3_camera', 'fal.h3_extend', 'fal.h3_insert', 'fal.h3_3d', 'fal.h3_style', 'fal.depth_map', 'fal.image_to_3d', 'fal.remove_background', 'fal.video_segment', 'fal.video_edit', 'fal.model'];
       assert.deepEqual(nodesFal.definitions.map((def) => def.type), types, 'FLUX.3 Max first, H3 Max, depth map, image to 3D, background removal, video segmentation and video editing before the free node, which stays last');
       for (const type of types) {
         const def = oneOf(registry, type);
@@ -184,8 +184,8 @@ async function main() {
       assert.ok(defaultRegistry.CATEGORIES.includes('fal'));
       assert.ok(defaultRegistry.publicRegistry().categories.includes('fal'));
       for (const type of types) assert.ok(defaultRegistry.get(type), `${type} in the default registry`);
-      assert.equal(defaultRegistry.list().length, 142, 'Vivix Video + Speak a dialogue + Music bed + Design with Juice + LED screen + Influencer input + Social clips from film + Rough cut from recording and Subtitles + the Composer + the four nodes of the advertising spot (plan, music, sound, end card) + Create song (Suno) + Image model input + 63 + 20 fal.ai node types + the Prompt node + the two music nodes + the video node with a model choice + the video grid + the four music video nodes + the captions and the sound wave + the five nodes of the explainer foundation (Document, Read documents, Research, Branding, Plan explainer video) + the three of the explainer production (voice, scene, cut) + the music video HUD render and the HUD planner of WP44 + the six nodes of the event video of WP53 (analyze, style, music, plan, cut, render) + Magnific Upscale, the 14 Magnific media nodes (Lip Sync included) and Magnific Video (the 63 count the video over video of WP33b)');
-      assert.equal(defaultRegistry.list().filter((def) => def.category === 'fal').length, 20);
+      assert.equal(defaultRegistry.list().length, 146, 'Vivix Video + Speak a dialogue + Music bed + Design with Juice + LED screen + Influencer input + Social clips from film + Rough cut from recording and Subtitles + the Composer + the four nodes of the advertising spot (plan, music, sound, end card) + Create song (Suno) + Image model input + 63 + 20 fal.ai node types + the Prompt node + the two music nodes + the video node with a model choice + the video grid + the four music video nodes + the captions and the sound wave + the five nodes of the explainer foundation (Document, Read documents, Research, Branding, Plan explainer video) + the three of the explainer production (voice, scene, cut) + the music video HUD render and the HUD planner of WP44 + the six nodes of the event video of WP53 (analyze, style, music, plan, cut, render) + Magnific Upscale, the 14 Magnific media nodes (Lip Sync included) and Magnific Video (the 63 count the video over video of WP33b)');
+      assert.equal(defaultRegistry.list().filter((def) => def.category === 'fal').length, 24);
 
       const ports = (type) => ({ in: oneOf(registry, type).inputs.map((port) => port.id), out: oneOf(registry, type).outputs.map((port) => port.id) });
       assert.deepEqual(ports('fal.h3_video'), { in: ['prompt', 'first_frame', 'last_frame', 'audio'], out: ['video', 'expanded_prompt'] });
@@ -502,6 +502,141 @@ async function main() {
       assert.equal(falCalls.submit.length, 1);
       await failing('fal.h3_video', { prompt: text('x'), audio: await audio({ size: 16 * MB }) }, {}, /at most 15 MB/);
       probing = true;
+    }
+
+    /* ---------- HappyWan / Black Falcon: all checks happen before any upload ---------- */
+    {
+      const type = (mode) => `fal.happy_wan_${mode}`;
+      const p = (mode, raw = {}) => registry.normalizeParams(oneOf(registry, type(mode)), raw);
+      const estimate = (mode, context = {}, raw = {}) => oneOf(registry, type(mode)).cost.estimate(p(mode, raw), context);
+      const prompt = text('Image 1 moves through Video 1 with Audio 1');
+      const first = await image();
+      const last = await image();
+      const source = await video({ duration: 6 });
+      const ref = await video({ duration: 4 });
+      const sound = await audio({ duration: 3 });
+      nextCompletion = { cost: 1.5, resultJson: { duration: 5, video: { duration: 5 } } };
+      for (const frames of [{}, { first_frame: first }, { last_frame: last }, { first_frame: first, last_frame: last }]) {
+        resetCalls();
+        const result = await run(type('video'), { prompt, ...frames });
+        const sent = lastSubmit();
+        assert.equal(sent.endpoint, `alibaba/happy-wan/${Object.keys(frames).length ? 'image' : 'text'}-to-video`);
+        assert.deepEqual(sent.input, { prompt: prompt.value, resolution: '720p', aspect_ratio: 'adaptive', duration: 5, audio: true, enable_safety_checker: true,
+          ...(frames.first_frame ? { start_image_url: urlOf(first) } : {}), ...(frames.last_frame ? { end_image_url: urlOf(last) } : {}) });
+        assert.equal(result.variants[0].video.type, 'video');
+        assert.deepEqual(result.variants[0].duration, { type: 'number', value: 5 });
+      }
+      for (const mode of ['reference', 'edit', 'extend']) {
+        resetCalls();
+        const result = await run(type(mode), { prompt, ...(mode !== 'reference' ? { video: source } : {}),
+          images: list('image', [last, first]), videos: list('video', [ref]), audios: list('audio', [sound]) }, { audio: false, safety: false, ...(mode === 'edit' ? { duration: 42, aspect_ratio: '1:1' } : mode === 'extend' ? { aspect_ratio: '1:1' } : {}) });
+        const sent = lastSubmit();
+        assert.equal(sent.endpoint, `alibaba/happy-wan/${mode === 'reference' ? 'reference-to' : mode}-video`);
+        assert.deepEqual(sent.input.reference_image_urls, [urlOf(last), urlOf(first)], 'connection order preserved');
+        assert.deepEqual(sent.input.reference_video_urls, [urlOf(ref)]);
+        assert.deepEqual(sent.input.reference_audio_urls, [urlOf(sound)]);
+        assert.equal(sent.input.audio, false);
+        assert.equal(sent.input.enable_safety_checker, false);
+        assert.equal(sent.input.duration, mode === 'edit' ? undefined : 5);
+        assert.equal(sent.input.aspect_ratio, mode === 'reference' ? 'adaptive' : undefined);
+        assert.equal(sent.input.video_url, mode === 'reference' ? undefined : urlOf(source));
+        assert.equal(result.variants[0].duration.value, 5);
+        const job = (await store.readSession(sessionId)).jobs.at(-1);
+        assert.equal(job.costEstimateUsd, { reference: 0.9, edit: 1.6, extend: 1.5 }[mode]);
+        assert.equal(job.pricing.durationField, null);
+        assert.equal(require('../lib/poller').falJobCost(job, { duration: 5 }), job.costEstimateUsd, 'input seconds survive poller accounting');
+      }
+      await run(type('reference'), { prompt, images: list('image', Array(50).fill(first)), videos: list('video', Array(10).fill(await video({ duration: 2 }))), audios: list('audio', Array(10).fill(await audio({ duration: 2 }))) });
+      assert.equal(lastSubmit().input.reference_image_urls.length + lastSubmit().input.reference_video_urls.length + lastSubmit().input.reference_audio_urls.length, 70);
+      nextCompletion = { cost: 0.5, resultJson: JSON.stringify({ duration: 4.9 }) };
+      assert.equal((await run(type('video'), { prompt })).variants[0].duration.value, 4.9, 'poller result JSON is stored as text');
+      probing = false;
+      await run(type('edit'), { prompt, video: source });
+      const unknownJob = (await store.readSession(sessionId)).jobs.at(-1);
+      assert.equal(unknownJob.costEstimateUsd, null, 'unreadable source duration remains unknown during execution');
+      assert.equal(require('../lib/poller').falJobCost(unknownJob, { duration: 4.9 }), null);
+      probing = true;
+      nextCompletion = { cost: 1.5, resultJson: { duration: 5 } };
+      assert.equal(estimate('video'), 0.5);
+      assert.equal(estimate('video', {}, { duration: 45, resolution: '1080p' }), 9);
+      assert.equal(estimate('reference'), 0.5);
+      assert.equal(estimate('reference', { inputs: { videos: list('video', [{ duration: 4 }, { duration: 6 }]) } }), 1.5);
+      assert.equal(estimate('reference', { connected: new Set(['videos']) }), null);
+      assert.equal(estimate('reference', { inputs: { videos: list('video', [{}]) } }), null);
+      assert.equal(estimate('edit', { inputs: { video: { duration: 6 }, videos: list('video', [{ duration: 4 }]) } }), 1.6);
+      assert.equal(estimate('extend', { inputs: { video: { duration: 6 }, videos: list('video', [{ duration: 4 }]) } }), 1.5);
+      for (const mode of ['edit', 'extend']) {
+        assert.equal(estimate(mode, { connected: new Set(['video']) }), null);
+        assert.equal(estimate(mode, { inputs: { video: {} } }), null);
+        assert.equal(estimate(mode, { inputs: { video: { duration: 6 } }, connected: new Set(['videos']) }), null);
+      }
+      assert.equal(estimate('edit', { inputs: { video: list('video', [{ duration: 4 }, { duration: 6 }]) } }), 1, 'mapped sources average per execution');
+      for (const mode of ['video', 'reference', 'edit', 'extend']) {
+        const base = { prompt, ...(['edit', 'extend'].includes(mode) ? { video: source } : {}) };
+        await failing(type(mode), { ...base, prompt: text(' ') }, {}, /prompt/);
+        await failing(type(mode), { ...base, prompt: text('x'.repeat(20001)) }, {}, /20000/);
+        if (mode !== 'edit') for (const bad of [1, 46, 2.5, null]) {
+          assert.equal(p(mode, { duration: bad }).duration, bad === null ? 5 : bad === 1 ? 2 : bad === 46 ? 45 : 3, 'integer duration follows registry clamping/defaults');
+        }
+        if (mode === 'video') continue;
+        const max = mode === 'reference' ? 10 : 9;
+        for (const [port, of, value, count] of [['images', 'image', first, 51], ['videos', 'video', ref, max + 1], ['audios', 'audio', sound, 11]]) {
+          await failing(type(mode), { ...base, [port]: list(of, Array(count).fill(value)) }, {}, /at most/);
+          assert.ok(oneOf(registry, type(mode)).validate(p(mode), { [port]: { count } }).length);
+          assert.equal(oneOf(registry, type(mode)).validate(p(mode), { [port]: { count: count - 1 } }).length, 0);
+        }
+        for (const duration of [1.99, 45.01]) {
+          await failing(type(mode), { ...base, videos: list('video', [await video({ duration })]) }, {}, /must be/);
+          await failing(type(mode), { ...base, audios: list('audio', [await audio({ duration })]) }, {}, /must be/);
+          if (mode !== 'reference') await failing(type(mode), { ...base, video: await video({ duration }) }, {}, /must be/);
+        }
+        for (const fps of [23.9, 60.1]) {
+          const clip = await video(); probes.get(clip.file).video.fps = fps;
+          await failing(type(mode), { ...base, videos: list('video', [clip]) }, {}, /24–60 fps/);
+        }
+        await failing(type(mode), { ...base, videos: list('video', [await video({ size: 90 * MB + 1 })]) }, {}, /at most 90 MB/);
+        await failing(type(mode), { ...base, audios: list('audio', [await audio({ size: 15 * MB + 1 })]) }, {}, /at most 15 MB/);
+        await failing(type(mode), { ...base, videos: list('video', [await video({ duration: 23 }), await video({ duration: 23 })]) }, {}, /together at most 45/);
+        await failing(type(mode), { ...base, audios: list('audio', [await audio({ duration: 23 }), await audio({ duration: 23 })]) }, {}, /together at most 45/);
+        if (mode !== 'reference') await failing(type(mode), { prompt }, {}, /source video/);
+        // Inclusive duration/FPS boundaries and exact aggregate duration; ordered image list may contain all 50.
+        const clip = await video({ duration: mode === 'reference' ? 45 : 39, size: 90 * MB }); probes.get(clip.file).video.fps = 60;
+        await run(type(mode), { ...base, images: list('image', Array(50).fill(first)), videos: list('video', [clip]),
+          audios: list('audio', [await audio({ duration: 45, size: 15 * MB })]) }, { duration: 2 });
+        // WAV conversion is shared with H3; check both non-MP3 extension and an incompatible codec behind .mp3.
+        for (const ext of ['.m4a', '.mp3']) {
+          const aac = await media('audio', ext, { duration: 2 });
+          probes.get(aac.file).audio.codec = 'aac';
+          let conversions = 0;
+          const originalProcess = ffmpeg.runProcess;
+          const originalSave = assets.saveOutputFile;
+          ffmpeg.runProcess = async (_bin, args) => { conversions++; assert.ok(args.includes('pcm_s16le')); await fsp.writeFile(args.at(-1), 'WAV'); };
+          assets.saveOutputFile = async (...args) => {
+            const saved = await originalSave(...args);
+            probes.set(saved.file, { duration: 2, audio: { codec: 'pcm_s16le' } });
+            return saved;
+          };
+          try {
+            resetCalls();
+            await run(type(mode), { ...base, audios: list('audio', [aac]) });
+            assert.equal(conversions, 1);
+            assert.match(lastSubmit().input.reference_audio_urls[0], /\.wav$/);
+            await failing(type(mode), { ...base, audios: list('audio', [aac, await audio({ duration: 46 })]) }, {}, /at most 45 s/);
+            assert.equal(conversions, 1, 'later invalid input prevents earlier conversion');
+          } finally { ffmpeg.runProcess = originalProcess; assets.saveOutputFile = originalSave; }
+        }
+      }
+      // Missing result duration falls back to a local measurement, never the requested value.
+      nextCompletion = { cost: 0.5 };
+      const measuredCtx = ctx(); const wait = measuredCtx.waitForJob;
+      measuredCtx.waitForJob = async (job) => {
+        const ids = await wait(job);
+        const value = await assets.valueFromAsset(sessionId, ids[0]);
+        probes.set(value.file, { duration: 4.8, video: { fps: 24 } });
+        return ids;
+      };
+      assert.equal((await oneOf(registry, type('video')).execute(measuredCtx, { prompt }, p('video'))).variants[0].duration.value, 4.8);
+      nextCompletion = { cost: 0.4, expanded: null, resultJson: null };
     }
 
     /* ---------- fal.h3_reference ---------- */

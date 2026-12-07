@@ -92,6 +92,18 @@ function search(lang, role, query, { models = 0, filter = null, category = 'all'
 const types = (results, count = results.length) => results.slice(0, count).map((entry) => (entry.model ? `model:${entry.label}` : entry.type));
 const indexOfType = (results, type) => results.findIndex((entry) => !entry.model && entry.type === type);
 
+// Registry synonyms reach both the real palette ranking and the catalogue used by list_node_types.
+const happyWanTypes = ['video', 'reference', 'edit', 'extend'].map((mode) => `fal.happy_wan_${mode}`);
+const editService = require('../lib/nodes/edit-service').createEditService();
+for (const query of ['black falcon', 'happywan', 'wan 4']) {
+  for (const lang of ['de', 'en', 'es']) {
+    const found = types(search(lang, 'participant', query));
+    for (const type of happyWanTypes) assert.ok(found.includes(type), `${lang} palette: ${query} finds ${type}`);
+  }
+  const found = editService.catalog(null, { query, agent: true }).nodeTypes.map((def) => def.type);
+  for (const type of happyWanTypes) assert.ok(found.includes(type), `list_node_types catalogue: ${query} finds ${type}`);
+}
+
 /* ---------- golden queries ---------- */
 
 // [language, role, models, query, check(results), what]
@@ -279,8 +291,8 @@ function testNoiseAndTypos() {
   assert.equal(search('de', 'participant', 'prompt')[0].type, 'input.prompt');
   assert.equal(search('en', 'participant', 'image to video').some((entry) => entry.type === 'image.to_video'), true, 'the zoom node is still found, just not first');
   // the old English names keep working in the German interface
-  // Four matching video generators now share the top, including Vivix.
-  const generators = types(search('de', 'participant', 'text to video'), 4);
+  // Video generators including HappyWan share the top; all remain searchable.
+  const generators = types(search('de', 'participant', 'text to video'), 6);
   assert.ok(generators.includes('video.seedance'));
   assert.ok(generators.includes('video.vivix'));
   for (const lang of ['de', 'en', 'es']) assert.equal(search(lang, 'participant', 'vivix')[0].type, 'video.vivix');
@@ -673,7 +685,19 @@ function testSearchTextNormalization() {
   assert.equal(browse.length, search('de', 'participant', '').length, 'a "-" shows the plain list');
 }
 
+async function testHappyWanMcpSearch() {
+  const tool = require('../lib/mcp/workflow-tools').createWorkflowTools({
+    service: { nodeCatalog: (viewer, options) => editService.catalog(viewer, options) }
+  }).find((tool) => tool.name === 'list_node_types');
+  for (const query of ['black falcon', 'happywan', 'wan 4']) {
+    const found = await tool.handler({ query }, { viewer: null });
+    assert.equal(found.count, 4);
+    assert.deepEqual(found.node_types.map((def) => def.type).sort(), [...happyWanTypes].sort());
+  }
+}
+
 const tests = [
+  testHappyWanMcpSearch,
   testGoldenQueries,
   testAllVideoNodesSurviveManyModels,
   testQuickPickFromImage,
