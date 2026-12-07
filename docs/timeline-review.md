@@ -78,7 +78,7 @@ and variant, never execute a node, and resolve ports independently so a missing 
 resolved stays absent as a whole; later edges are never silently moved into an unresolved required input's place.
 
 Each clip adds `asset: { id, url, duration } | null`, `over` (zero without a warning), `missing`, `producer: { nodeId, item } | null`,
-`prompt` (the full mapped text, including current item edits), `promptPort`, `feedbackCapability: 'notes' | 'prompt' | null`, and `review`.
+`prompt` (the full mapped text, including current item edits), `promptPort`, `feedbackCapability: 'notes' | 'prompt' | 'image' | null`, `imageSource`, `imagePrompt`, `imagePromptPort`, `feedbackStale`, and `review`.
 `audioAsset` resolves the model's audio reference; `soundAsset` resolves each explainer scene's sound reference. The default asset resolver reads
 the ledger and checks the local file, using local ffprobe only if its duration is absent. Tests can inject an asset resolver.
 Known stored durations keep a missing file's slot visible; its `asset` is null and `missing` is true.
@@ -109,6 +109,20 @@ with the feedback history retained. Opening a clip or appending feedback clears 
    current prompt, the feedback, kind, sung/said line, duration, the prompts of the neighbours for continuity). Book the model cost like other
    brain calls of the node view (cost journal, participant budget). Store the result as an **item edit** on the producer node (see 5).
 3. Otherwise feedback is not possible for this clip; the UI offers only "make again" (a plain re-roll) and approval.
+
+**Clips animated from a generated still** (image to video, lipsync; added after the first real use, 2026-12-07): who and what is
+visible comes from the still, so "remove the person" or "make the face match the reference" cannot work through the motion prompt.
+The view traces the producer's first mapped image input back to a node with a mapped per-item text prompt (`imageSource
+{ nodeId, item }`, `imagePrompt`, `imagePromptPort`). With such a still, step 2 asks the model (system `REWRITE_SCENE_SYSTEM`) for JSON
+`{ image_prompt, clip_prompt }` (null = unchanged) and stores an item edit on the still node, on the producer, or on both. A producer
+without its own prompt (lipsync) gets `feedbackCapability: 'image'` and only the still prompt is rewritten. The run request stays
+`{ mode: 'items', nodeId: <producer>, items: [index] }`: the still node is an ancestor, so the run makes only the still whose prompt
+changed again (per-item cache) and then the asked clip. The feedback history entry carries `image: { was, prompt }` when the still changed.
+
+**Stale feedback:** an item edit only applies while the upstream text still equals its `was` anchor. When the text changes (for
+example the planner ran again), the engine ignores the edit (node log only). The view marks such clips with `feedbackStale: true`; the
+overlay shows a notice with "Apply again" per clip and a header button that rewrites all stale clips with their last feedback and
+then runs the producing nodes in mode `selection` (unchanged items come from the cache).
 
 The graph is saved through the normal save path with the browser revision (`rev`, conflict → 409 like other edits; refused while a run is
 active). The answer carries the new prompt and the run request the UI should start: `{ mode: 'items', nodeId: <producer>, items: [index] }`.

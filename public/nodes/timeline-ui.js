@@ -107,13 +107,15 @@
     const progress = el('div', { class: 'nv-tl-progress' }, progressText, el('span', { class: 'nv-tl-progress-bar', 'aria-hidden': 'true' }, progressFill));
     const countsEl = el('div', { class: 'nv-tl-counts' });
     const approveKindBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-tl-approve-kind' });
+    // feedback whose prompt edit no longer applies (the text before it changed, e.g. the plan was made again)
+    const reapplyBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-tl-reapply hidden', title: T('nodes.timeline.staleHint') });
     const gateSwitch = el('button', { type: 'button', class: 'nv-switch', role: 'switch', 'aria-checked': 'false', 'aria-label': T('nodes.timeline.gate') }, el('span', { class: 'nv-switch-knob' }));
     const gate = el('label', { class: 'nv-tl-gate', title: T('nodes.timeline.gateHint') }, gateSwitch, el('span', { text: T('nodes.timeline.gate') }));
     const renderBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-primary nv-tl-render' });
     const closeBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-icon nv-tl-close', title: T('nodes.common.close'), 'aria-label': T('nodes.common.close') }, icon('x', 16));
     const top = el('header', { class: 'nv-tl-top' },
       el('div', { class: 'nv-tl-title' }, icon('video', 16), name), progress, countsEl,
-      el('div', { class: 'nv-tl-top-actions' }, approveKindBtn, gate, renderBtn, closeBtn));
+      el('div', { class: 'nv-tl-top-actions' }, reapplyBtn, approveKindBtn, gate, renderBtn, closeBtn));
 
     const video = el('video', { class: 'nv-tl-video', playsinline: true, preload: 'metadata' });
     const audio = el('audio', { preload: 'auto' });
@@ -265,6 +267,10 @@
       approveKindBtn.textContent = T('nodes.timeline.approveKind', { kind: kindLabel(kind), count: approvable.length });
       approveKindBtn.classList.toggle('hidden', !kind);
       approveKindBtn.disabled = busy || !approvable.length || Boolean(deps.getRun() && deps.getRun().active);
+      const stale = staleClips();
+      reapplyBtn.classList.toggle('hidden', !stale.length);
+      reapplyBtn.textContent = T('nodes.timeline.reapplyAll', { count: stale.length });
+      reapplyBtn.disabled = busy || !stale.length || Boolean(deps.getRun() && deps.getRun().active);
       const on = gateOn();
       gateSwitch.classList.toggle('is-on', on);
       gateSwitch.setAttribute('aria-checked', String(on));
@@ -443,6 +449,14 @@
         detail.append(el('div', { class: 'nv-notice is-warn nv-tl-warn' }, icon('warning', 14), el('span', { class: 'nv-notice-text', text: T('nodes.timeline.overWarn', { seconds: clip.over.toFixed(1) }) })));
       }
       if (status === 'missing') detail.append(el('div', { class: 'nv-notice is-warn nv-tl-warn' }, icon('warning', 14), el('span', { class: 'nv-notice-text', text: T('nodes.timeline.missingHint') })));
+      const lastFeedback = lastFeedbackOf(clip);
+      if (clip.feedbackStale && lastFeedback) {
+        const again = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-tl-reapply-one' }, icon('refresh', 13), el('span', { text: T('nodes.timeline.reapply') }));
+        again.disabled = busy || running;
+        again.addEventListener('click', () => feedback(clip, lastFeedback));
+        detail.append(el('div', { class: 'nv-notice is-warn nv-tl-warn nv-tl-stale' }, icon('warning', 14),
+          el('span', { class: 'nv-notice-text', text: T('nodes.timeline.stale', { text: lastFeedback }) }), again));
+      }
 
       const end = clip.start + clip.duration;
       const lines = (model.lines || []).filter((line) => line.text && line.end > clip.start && line.start < end);
@@ -474,7 +488,7 @@
         send.addEventListener('click', () => feedback(clip, field.value));
         sync();
         detail.append(el('h3', { class: 'nv-tl-sub', text: T('nodes.timeline.feedback') }), field,
-          el('p', { class: 'nv-tl-hint', text: T(clip.feedbackCapability === 'notes' ? 'nodes.timeline.feedbackNotes' : 'nodes.timeline.feedbackPrompt') }));
+          el('p', { class: 'nv-tl-hint', text: T(feedbackHint(clip)) }));
         if (clip.asset) actions.append(approve);
         actions.append(send);
       } else {
@@ -490,7 +504,7 @@
         again.addEventListener('click', () => feedback(clip, ''));
         actions.append(again);
       }
-      if (clip.prompt) {
+      if (clip.prompt || clip.imagePrompt) {
         const toggle = el('button', { type: 'button', class: 'nv-btn nv-tl-prompt-toggle', 'aria-expanded': String(showPrompt) }, icon('eye', 14),
           el('span', { text: showPrompt ? T('nodes.timeline.hidePrompt') : T('nodes.timeline.showPrompt') }));
         toggle.addEventListener('click', () => {
@@ -501,7 +515,13 @@
       }
       detail.append(actions);
       if (running) detail.append(el('p', { class: 'nv-tl-hint', text: T('nodes.timeline.runningHint') }));
-      if (showPrompt && clip.prompt) detail.append(el('pre', { class: 'nv-tl-prompt nv-scroll', text: clip.prompt }));
+      if (showPrompt && clip.imagePrompt) {
+        detail.append(el('h3', { class: 'nv-tl-sub', text: T('nodes.timeline.imagePrompt') }), el('pre', { class: 'nv-tl-prompt nv-scroll', text: clip.imagePrompt }));
+      }
+      if (showPrompt && clip.prompt) {
+        if (clip.imagePrompt) detail.append(el('h3', { class: 'nv-tl-sub', text: T('nodes.timeline.clipPrompt') }));
+        detail.append(el('pre', { class: 'nv-tl-prompt nv-scroll', text: clip.prompt }));
+      }
 
       const history = (clip.review && clip.review.feedback) || [];
       if (history.length) {
@@ -510,6 +530,20 @@
         detail.append(el('h3', { class: 'nv-tl-sub', text: T('nodes.timeline.history') }), list);
       }
     }
+
+    function feedbackHint(clip) {
+      if (clip.feedbackCapability === 'notes') return 'nodes.timeline.feedbackNotes';
+      if (clip.feedbackCapability === 'image') return 'nodes.timeline.feedbackImage';
+      return clip.imageSource ? 'nodes.timeline.feedbackScene' : 'nodes.timeline.feedbackPrompt';
+    }
+
+    function lastFeedbackOf(clip) {
+      const history = (clip.review && clip.review.feedback) || [];
+      const last = history[history.length - 1];
+      return last && typeof last.text === 'string' && last.text.trim() ? last.text : '';
+    }
+
+    const staleClips = () => clips().filter((clip) => clip.feedbackStale && clip.feedbackCapability && clip.feedbackCapability !== 'notes' && lastFeedbackOf(clip));
 
     function priceText(cost) {
       if (!cost.paid) return '';
@@ -701,10 +735,8 @@
 
     // Feedback (or, with an empty text, the same clip once more): the server writes the note or the rewritten prompt into the graph,
     // this page takes that graph over and then starts the run of this one item through the normal cost path.
-    async function feedback(clip, text) {
-      if (busy) return;
-      stopPlay();
-      setBusy(true);
+    // Sends the feedback (the server rewrites the prompts and saves the workflow); null after an error, already shown.
+    async function rewrite(clip, text) {
       let answer = null;
       let adoptedRev = null;
       let release = () => {};
@@ -725,11 +757,11 @@
       } finally {
         await release(adoptedRev);
       }
-      if (closed) return;
-      if (!answer) return setBusy(false);
-      drafts.delete(clip.key);
-      const request = answer.runRequest;
-      pending = { nodeId: request.nodeId, items: request.items.slice() };
+      return answer;
+    }
+
+    async function startAfterRewrite(request, mark) {
+      pending = mark;
       try {
         await deps.startRun(request);
       } finally {
@@ -741,6 +773,40 @@
           await load();
         }
       }
+    }
+
+    // All clips whose feedback no longer applies: rewrite each new prompt with its last feedback, then make only the
+    // changed items again (a run of the producing nodes; unchanged items come from the cache).
+    async function reapplyAll() {
+      if (busy) return;
+      const list = staleClips();
+      if (!list.length) return;
+      stopPlay();
+      setBusy(true);
+      const nodes = new Set();
+      for (const clip of list) {
+        const answer = await rewrite(clip, lastFeedbackOf(clip));
+        if (closed) return;
+        if (!answer) break;
+        nodes.add(answer.runRequest.nodeId);
+      }
+      if (!nodes.size) {
+        setBusy(false);
+        return load();
+      }
+      await startAfterRewrite({ mode: 'selection', nodeIds: [...nodes] }, null);
+    }
+
+    async function feedback(clip, text) {
+      if (busy) return;
+      stopPlay();
+      setBusy(true);
+      const answer = await rewrite(clip, text);
+      if (closed) return;
+      if (!answer) return setBusy(false);
+      drafts.delete(clip.key);
+      const request = answer.runRequest;
+      await startAfterRewrite(request, { nodeId: request.nodeId, items: request.items.slice() });
     }
 
     async function renderFilm() {
@@ -761,6 +827,7 @@
       paintKey = '';
       paintHeader();
     });
+    reapplyBtn.addEventListener('click', () => reapplyAll());
     approveKindBtn.addEventListener('click', () => {
       const clip = selected();
       if (!clip) return;
