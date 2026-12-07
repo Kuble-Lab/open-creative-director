@@ -1,0 +1,1296 @@
+{
+  "_about": "Public fal.ai queue OpenAPI input/output schemas and list pricing for Alibaba HappyWan (Wan 4.0, also known as Black Falcon), fetched 2026-12-07 from https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id> and https://fal.ai/models/<id>/llms.txt. Nodes use list prices without the temporary 50% discount until 2026-12-14. API defaults to 1080p; nodes explicitly default to 720p. Null duration is not offered.",
+  "endpoints": {
+    "alibaba/happy-wan/text-to-video": {
+      "summary": "Generate a video from a text prompt with Happy-Wan.",
+      "pricing": "Billing is calculated per second of video generated: **$0.05** at **480p**, **$0.10** at **720p**, and **$0.20** at **1080p**. A **5-second** video costs **$0.25**, **$0.50**, or **$1.00**, respectively.\n\n**Limited-time offer:** Get **50% off** this endpoint until **December 14, 2026 at 00:00 UTC**.\n\nFor more details, see [fal.ai pricing](https://fal.ai/pricing).",
+      "input": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "x-fal-order-properties": [
+          "prompt",
+          "resolution",
+          "aspect_ratio",
+          "duration",
+          "audio",
+          "enable_safety_checker"
+        ],
+        "title": "HappyWanTextToVideoInput",
+        "properties": {
+          "aspect_ratio": {
+            "type": "string",
+            "title": "Aspect Ratio",
+            "default": "adaptive",
+            "enum": [
+              "adaptive",
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "description": "Output aspect ratio. Adaptive follows the input media when there is any."
+          },
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Enable fal content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked. The upstream safety check cannot be disabled."
+          },
+          "duration": {
+            "title": "Duration",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 45
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 5,
+            "description": "Output duration in seconds. Null lets the model choose a length from the prompt and any reference media."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "examples": [
+              "A small kitten runs across a rooftop under the moonlight, neon lights of the city flickering in the distance."
+            ],
+            "description": "Text prompt for the generated video."
+          },
+          "resolution": {
+            "type": "string",
+            "title": "Resolution",
+            "default": "1080p",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "description": "Output video resolution tier."
+          },
+          "audio": {
+            "type": "boolean",
+            "title": "Audio",
+            "default": true,
+            "description": "Include an audio track on the output video."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "video",
+          "duration"
+        ],
+        "x-fal-order-properties": [
+          "video",
+          "duration"
+        ],
+        "title": "HappyWanOutput",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/VideoFile",
+            "title": "Video",
+            "description": "The generated video file."
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "Generated video duration in seconds."
+          }
+        }
+      },
+      "schemas": {
+        "VideoFile": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "x-fal-order-properties": [
+            "url",
+            "content_type",
+            "file_name",
+            "file_size",
+            "width",
+            "height",
+            "fps",
+            "duration",
+            "num_frames"
+          ],
+          "title": "VideoFile",
+          "properties": {
+            "file_size": {
+              "title": "File Size",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                4404019
+              ],
+              "description": "The size of the file in bytes."
+            },
+            "num_frames": {
+              "title": "Num Frames",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The number of frames in the video"
+            },
+            "duration": {
+              "title": "Duration",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The duration of the video"
+            },
+            "height": {
+              "title": "Height",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height of the video"
+            },
+            "width": {
+              "title": "Width",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The width of the video"
+            },
+            "fps": {
+              "title": "Fps",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The FPS of the video"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "image/png"
+              ],
+              "description": "The mime type of the file."
+            },
+            "url": {
+              "type": "string",
+              "title": "Url",
+              "description": "The URL where the file can be downloaded from."
+            },
+            "file_name": {
+              "title": "File Name",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "z9RV14K95DvU.png"
+              ],
+              "description": "The name of the file. It will be auto-generated if not provided."
+            }
+          }
+        }
+      }
+    },
+    "alibaba/happy-wan/image-to-video": {
+      "summary": "Generate a video from a first frame, a last frame, or both.",
+      "pricing": "Billing is calculated per second of video generated: **$0.05** at **480p**, **$0.10** at **720p**, and **$0.20** at **1080p**. Audio and input frames incur no additional charge. A **5-second** video costs **$0.25**, **$0.50**, or **$1.00**, respectively.\n\n**Limited-time offer:** Get **50% off** this endpoint until **December 14, 2026 at 00:00 UTC**.\n\nFor more details, see [fal.ai pricing](https://fal.ai/pricing).",
+      "input": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "x-fal-order-properties": [
+          "prompt",
+          "start_image_url",
+          "end_image_url",
+          "resolution",
+          "aspect_ratio",
+          "duration",
+          "audio",
+          "enable_safety_checker"
+        ],
+        "title": "HappyWanImageToVideoInput",
+        "properties": {
+          "end_image_url": {
+            "title": "End Image URL",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last frame of the generated video."
+          },
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Enable fal content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked. The upstream safety check cannot be disabled."
+          },
+          "duration": {
+            "title": "Duration",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 45
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 5,
+            "description": "Output duration in seconds. Null lets the model choose a length from the prompt and any reference media."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "examples": [
+              "The warrior raises their sword as embers drift past"
+            ],
+            "description": "Text prompt describing the motion to generate."
+          },
+          "start_image_url": {
+            "title": "Start Image URL",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "https://storage.googleapis.com/falserverless/model_tests/wan/dragon-warrior.jpg"
+            ],
+            "description": "First frame of the generated video."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "title": "Aspect Ratio",
+            "default": "adaptive",
+            "enum": [
+              "adaptive",
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "description": "Output aspect ratio. Adaptive follows the input media when there is any."
+          },
+          "audio": {
+            "type": "boolean",
+            "title": "Audio",
+            "default": true,
+            "description": "Include an audio track on the output video."
+          },
+          "resolution": {
+            "type": "string",
+            "title": "Resolution",
+            "default": "1080p",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "description": "Output video resolution tier."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "video",
+          "duration"
+        ],
+        "x-fal-order-properties": [
+          "video",
+          "duration"
+        ],
+        "title": "HappyWanOutput",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/VideoFile",
+            "title": "Video",
+            "description": "The generated video file."
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "Generated video duration in seconds."
+          }
+        }
+      },
+      "schemas": {
+        "VideoFile": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "x-fal-order-properties": [
+            "url",
+            "content_type",
+            "file_name",
+            "file_size",
+            "width",
+            "height",
+            "fps",
+            "duration",
+            "num_frames"
+          ],
+          "title": "VideoFile",
+          "properties": {
+            "file_size": {
+              "title": "File Size",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                4404019
+              ],
+              "description": "The size of the file in bytes."
+            },
+            "num_frames": {
+              "title": "Num Frames",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The number of frames in the video"
+            },
+            "duration": {
+              "title": "Duration",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The duration of the video"
+            },
+            "height": {
+              "title": "Height",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height of the video"
+            },
+            "width": {
+              "title": "Width",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The width of the video"
+            },
+            "fps": {
+              "title": "Fps",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The FPS of the video"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "image/png"
+              ],
+              "description": "The mime type of the file."
+            },
+            "url": {
+              "type": "string",
+              "title": "Url",
+              "description": "The URL where the file can be downloaded from."
+            },
+            "file_name": {
+              "title": "File Name",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "z9RV14K95DvU.png"
+              ],
+              "description": "The name of the file. It will be auto-generated if not provided."
+            }
+          }
+        }
+      }
+    },
+    "alibaba/happy-wan/reference-to-video": {
+      "summary": "Generate a video from reference images, videos, and audio.",
+      "pricing": "Billing includes generated video and input reference-video duration, both charged at the output resolution: **$0.05/sec** at **480p**, **$0.10/sec** at **720p**, and **$0.20/sec** at **1080p**. Reference images and audio incur no additional charge. A **5-second** output with **5 seconds** of reference video costs **$1.00** at **720p**.\n\n**Limited-time offer:** Get **50% off** this endpoint until **December 14, 2026 at 00:00 UTC**.\n\nFor more details, see [fal.ai pricing](https://fal.ai/pricing).",
+      "input": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "x-fal-order-properties": [
+          "prompt",
+          "reference_image_urls",
+          "reference_video_urls",
+          "reference_audio_urls",
+          "resolution",
+          "aspect_ratio",
+          "duration",
+          "audio",
+          "enable_safety_checker"
+        ],
+        "title": "HappyWanReferenceToVideoInput",
+        "properties": {
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Enable fal content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked. The upstream safety check cannot be disabled."
+          },
+          "duration": {
+            "title": "Duration",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 45
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 5,
+            "description": "Output duration in seconds. Null lets the model choose a length from the prompt and any reference media."
+          },
+          "reference_video_urls": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Video URLs",
+            "description": "Up to 10 reference video URLs totaling at most 45 seconds. Each clip must be 2-45 seconds, 24-60 fps, and at most 100 MB. Input video duration is billed in addition to the output."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "examples": [
+              "Image 1 walks through the scene in Video 1 and waves at the camera."
+            ],
+            "description": "How to use the reference media. Address items in list order, for example 'the subject in Image 1 walks past Video 1'."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "title": "Aspect Ratio",
+            "default": "adaptive",
+            "enum": [
+              "adaptive",
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "description": "Output aspect ratio. Adaptive follows the input media when there is any."
+          },
+          "reference_audio_urls": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Audio URLs",
+            "description": "Up to 10 reference audio URLs (wav or mp3), each 2-45 seconds and at most 15 MB, totaling at most 45 seconds. Audio 1 is the first URL."
+          },
+          "reference_image_urls": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Image URLs",
+            "description": "Up to 50 reference image URLs. Image 1 is the first URL."
+          },
+          "resolution": {
+            "type": "string",
+            "title": "Resolution",
+            "default": "1080p",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "description": "Output video resolution tier."
+          },
+          "audio": {
+            "type": "boolean",
+            "title": "Audio",
+            "default": true,
+            "description": "Include an audio track on the output video."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "video",
+          "duration"
+        ],
+        "x-fal-order-properties": [
+          "video",
+          "duration"
+        ],
+        "title": "HappyWanOutput",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/VideoFile",
+            "title": "Video",
+            "description": "The generated video file."
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "Generated video duration in seconds."
+          }
+        }
+      },
+      "schemas": {
+        "VideoFile": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "x-fal-order-properties": [
+            "url",
+            "content_type",
+            "file_name",
+            "file_size",
+            "width",
+            "height",
+            "fps",
+            "duration",
+            "num_frames"
+          ],
+          "title": "VideoFile",
+          "properties": {
+            "file_size": {
+              "title": "File Size",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                4404019
+              ],
+              "description": "The size of the file in bytes."
+            },
+            "num_frames": {
+              "title": "Num Frames",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The number of frames in the video"
+            },
+            "duration": {
+              "title": "Duration",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The duration of the video"
+            },
+            "height": {
+              "title": "Height",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height of the video"
+            },
+            "width": {
+              "title": "Width",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The width of the video"
+            },
+            "fps": {
+              "title": "Fps",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The FPS of the video"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "image/png"
+              ],
+              "description": "The mime type of the file."
+            },
+            "url": {
+              "type": "string",
+              "title": "Url",
+              "description": "The URL where the file can be downloaded from."
+            },
+            "file_name": {
+              "title": "File Name",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "z9RV14K95DvU.png"
+              ],
+              "description": "The name of the file. It will be auto-generated if not provided."
+            }
+          }
+        }
+      }
+    },
+    "alibaba/happy-wan/edit-video": {
+      "summary": "Edit a video. The output follows the source length.",
+      "pricing": "Billing includes the edited output, source video, and any additional reference video, all charged at the output resolution: **$0.05/sec** at **480p**, **$0.10/sec** at **720p**, and **$0.20/sec** at **1080p**. Reference images and audio incur no additional charge. A **10-second** source producing a **10-second** edit costs **$4.00** at **1080p**, without additional reference videos.\n\n**Limited-time offer:** Get **50% off** this endpoint until **December 14, 2026 at 00:00 UTC**.\n\nFor more details, see [fal.ai pricing](https://fal.ai/pricing).",
+      "input": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "video_url"
+        ],
+        "x-fal-order-properties": [
+          "prompt",
+          "video_url",
+          "reference_image_urls",
+          "reference_video_urls",
+          "reference_audio_urls",
+          "resolution",
+          "audio",
+          "enable_safety_checker"
+        ],
+        "title": "HappyWanVideoEditInput",
+        "properties": {
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Enable fal content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked. The upstream safety check cannot be disabled."
+          },
+          "video_url": {
+            "type": "string",
+            "title": "Video URL",
+            "description": "Video to edit. This is Video 1 in the prompt. Its duration is billed in addition to the output, which follows the source length."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "examples": [
+              "Convert the entire scene to a clay style"
+            ],
+            "description": "What to change. For example, 'convert the scene to claymation'."
+          },
+          "reference_video_urls": {
+            "type": "array",
+            "maxItems": 9,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Video URLs",
+            "description": "Extra reference videos. Video 1 is video_url; these continue from Video 2. All clips together must total at most 45 seconds."
+          },
+          "reference_audio_urls": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Audio URLs",
+            "description": "Up to 10 reference audio URLs (wav or mp3), each 2-45 seconds and at most 15 MB, totaling at most 45 seconds. Audio 1 is the first URL."
+          },
+          "audio": {
+            "type": "boolean",
+            "title": "Audio",
+            "default": true,
+            "description": "Include an audio track on the output video."
+          },
+          "resolution": {
+            "type": "string",
+            "title": "Resolution",
+            "default": "1080p",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "description": "Output video resolution tier."
+          },
+          "reference_image_urls": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Image URLs",
+            "description": "Up to 50 reference image URLs. Image 1 is the first URL."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "video",
+          "duration"
+        ],
+        "x-fal-order-properties": [
+          "video",
+          "duration"
+        ],
+        "title": "HappyWanOutput",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/VideoFile",
+            "title": "Video",
+            "description": "The generated video file."
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "Generated video duration in seconds."
+          }
+        }
+      },
+      "schemas": {
+        "VideoFile": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "x-fal-order-properties": [
+            "url",
+            "content_type",
+            "file_name",
+            "file_size",
+            "width",
+            "height",
+            "fps",
+            "duration",
+            "num_frames"
+          ],
+          "title": "VideoFile",
+          "properties": {
+            "file_size": {
+              "title": "File Size",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                4404019
+              ],
+              "description": "The size of the file in bytes."
+            },
+            "num_frames": {
+              "title": "Num Frames",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The number of frames in the video"
+            },
+            "duration": {
+              "title": "Duration",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The duration of the video"
+            },
+            "height": {
+              "title": "Height",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height of the video"
+            },
+            "width": {
+              "title": "Width",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The width of the video"
+            },
+            "fps": {
+              "title": "Fps",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The FPS of the video"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "image/png"
+              ],
+              "description": "The mime type of the file."
+            },
+            "url": {
+              "type": "string",
+              "title": "Url",
+              "description": "The URL where the file can be downloaded from."
+            },
+            "file_name": {
+              "title": "File Name",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "z9RV14K95DvU.png"
+              ],
+              "description": "The name of the file. It will be auto-generated if not provided."
+            }
+          }
+        }
+      }
+    },
+    "alibaba/happy-wan/extend-video": {
+      "summary": "Extend a video. The output is only the newly generated segment.",
+      "pricing": "Billing includes the new segment, source video, and any additional reference video, all charged at the output resolution: **$0.05/sec** at **480p**, **$0.10/sec** at **720p**, and **$0.20/sec** at **1080p**. Reference images and audio incur no additional charge. Extending a **10-second** source by **5 seconds** costs **$3.00** at **1080p**, without additional reference videos.\n\n**Limited-time offer:** Get **50% off** this endpoint until **December 14, 2026 at 00:00 UTC**.\n\nFor more details, see [fal.ai pricing](https://fal.ai/pricing).",
+      "input": {
+        "type": "object",
+        "required": [
+          "prompt",
+          "video_url"
+        ],
+        "x-fal-order-properties": [
+          "prompt",
+          "video_url",
+          "reference_image_urls",
+          "reference_video_urls",
+          "reference_audio_urls",
+          "resolution",
+          "duration",
+          "audio",
+          "enable_safety_checker"
+        ],
+        "title": "HappyWanVideoExtensionInput",
+        "properties": {
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Enable fal content moderation for input and output. Disabling it requires account authorization; unauthorized requests are always checked. The upstream safety check cannot be disabled."
+          },
+          "duration": {
+            "title": "Duration",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 45
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 5,
+            "description": "Length of the new segment in seconds. Null lets the model choose. The original clip is not included in the output, but its duration is still billed."
+          },
+          "video_url": {
+            "type": "string",
+            "title": "Video URL",
+            "description": "Video to extend. This is Video 1. The original clip is billed, and the output is only the newly generated segment."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "examples": [
+              "Extend Video 1: the camera follows the subject indoors."
+            ],
+            "description": "How to continue the video. The result is only the new segment, not the original clip."
+          },
+          "reference_video_urls": {
+            "type": "array",
+            "maxItems": 9,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Video URLs",
+            "description": "Extra reference videos. Video 1 is video_url; these continue from Video 2. All clips together must total at most 45 seconds."
+          },
+          "reference_audio_urls": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Audio URLs",
+            "description": "Up to 10 reference audio URLs (wav or mp3), each 2-45 seconds and at most 15 MB, totaling at most 45 seconds. Audio 1 is the first URL."
+          },
+          "reference_image_urls": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "title": "Reference Image URLs",
+            "description": "Up to 50 reference image URLs. Image 1 is the first URL."
+          },
+          "resolution": {
+            "type": "string",
+            "title": "Resolution",
+            "default": "1080p",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "description": "Output video resolution tier."
+          },
+          "audio": {
+            "type": "boolean",
+            "title": "Audio",
+            "default": true,
+            "description": "Include an audio track on the output video."
+          }
+        },
+        "description": "Standalone schema so an edit-only field is not published on extension."
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "video",
+          "duration"
+        ],
+        "x-fal-order-properties": [
+          "video",
+          "duration"
+        ],
+        "title": "HappyWanOutput",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/VideoFile",
+            "title": "Video",
+            "description": "The generated video file."
+          },
+          "duration": {
+            "type": "number",
+            "title": "Duration",
+            "description": "Generated video duration in seconds."
+          }
+        }
+      },
+      "schemas": {
+        "VideoFile": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "x-fal-order-properties": [
+            "url",
+            "content_type",
+            "file_name",
+            "file_size",
+            "width",
+            "height",
+            "fps",
+            "duration",
+            "num_frames"
+          ],
+          "title": "VideoFile",
+          "properties": {
+            "file_size": {
+              "title": "File Size",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                4404019
+              ],
+              "description": "The size of the file in bytes."
+            },
+            "num_frames": {
+              "title": "Num Frames",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The number of frames in the video"
+            },
+            "duration": {
+              "title": "Duration",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The duration of the video"
+            },
+            "height": {
+              "title": "Height",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height of the video"
+            },
+            "width": {
+              "title": "Width",
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The width of the video"
+            },
+            "fps": {
+              "title": "Fps",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The FPS of the video"
+            },
+            "content_type": {
+              "title": "Content Type",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "image/png"
+              ],
+              "description": "The mime type of the file."
+            },
+            "url": {
+              "type": "string",
+              "title": "Url",
+              "description": "The URL where the file can be downloaded from."
+            },
+            "file_name": {
+              "title": "File Name",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "examples": [
+                "z9RV14K95DvU.png"
+              ],
+              "description": "The name of the file. It will be auto-generated if not provided."
+            }
+          }
+        }
+      }
+    }
+  }
+}

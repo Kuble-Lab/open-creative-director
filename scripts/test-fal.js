@@ -244,6 +244,9 @@ async function testUpload(tmpDir) {
   await exactHandle.truncate(90 * MB);
   await exactHandle.close();
   assert.equal(fal.MAX_UPLOAD_BYTES, 90 * MB);
+  assert.equal(fal.isHappyWanEndpoint('alibaba/happy-wan/edit-video'), true);
+  assert.equal(fal.isHappyWanEndpoint('minimax/h3-max/reference-to-video'), false);
+
   const empty = path.join(tmpDir, 'empty.png');
   await fsp.writeFile(empty, '');
   await rejects(strict.uploadFile(empty, { contentType: 'image/png' }), /leer/);
