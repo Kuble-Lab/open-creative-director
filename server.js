@@ -3019,7 +3019,7 @@ registerNodeRoutes(app, {
 });
 // The run service (lib/nodes/run-service.js) shares the engine of the node routes: one list of active runs for the
 // node view, the Director and any other access.
-installRunService(createRunService({ engine: nodeEngine }));
+installRunService(createRunService({ engine: nodeEngine, timeline: nodeTimeline }));
 
 // Storage overview (lib/storage-overview.js): own files, for admins all files, sizes, room left, delete.
 const dropboxArchive = createDropboxArchive();

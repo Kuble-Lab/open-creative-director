@@ -464,6 +464,10 @@ location /supercomputer/ {
 | `get_guide` | read | Lists guide topics; with topic reads the guide. Read workflow-basics before building or starting. |
 | `get_workflow_results` | read | Result text and file links with asset_id; history entries with entry_id |
 | `get_workflow_costs` | read | Costs already incurred by a workflow |
+| `get_timeline` | read | Clips of a cut in the timeline review: place, status, producer, still, feedback |
+| `review_timeline_clips` | start | Approve or reopen timeline clips |
+| `timeline_clip_feedback` | start | Feedback on one clip (also on the still it is animated from); returns the run request |
+| `reapply_timeline_feedback` | start | Apply feedback again that a new plan made stale; returns the run request |
 | `resume_run` | read and start | Continues an awaiting_approval run after the person approves, with run_id and max_usd |
 | `duplicate_workflow` | read and start | Copies a workflow, with an optional name |
 | `delete_result_entry` | read and start | Deletes one result history entry only after the person agrees, with confirm: true |
