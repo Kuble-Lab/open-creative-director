@@ -320,6 +320,21 @@
   margin: 8px 0;
 }
 
+/* feedback that no longer applies: the notice carries its own button */
+.nv-tl-stale {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nv-tl-reapply-one {
+  margin-left: auto;
+}
+
+.nv-tl-reapply {
+  border-color: var(--warn, #d9a441);
+}
+
 .nv-tl-sub {
   margin: 12px 0 5px;
   color: var(--text-dim);
