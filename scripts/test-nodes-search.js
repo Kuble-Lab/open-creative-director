@@ -279,8 +279,11 @@ function testNoiseAndTypos() {
   assert.equal(search('de', 'participant', 'prompt')[0].type, 'input.prompt');
   assert.equal(search('en', 'participant', 'image to video').some((entry) => entry.type === 'image.to_video'), true, 'the zoom node is still found, just not first');
   // the old English names keep working in the German interface
-  // among the first three: the other video generators (the one with a model choice, the fal.ai one) share the top
-  assert.ok(types(search('de', 'participant', 'text to video'), 3).includes('video.seedance'));
+  // Four matching video generators now share the top, including Vivix.
+  const generators = types(search('de', 'participant', 'text to video'), 4);
+  assert.ok(generators.includes('video.seedance'));
+  assert.ok(generators.includes('video.vivix'));
+  for (const lang of ['de', 'en', 'es']) assert.equal(search(lang, 'participant', 'vivix')[0].type, 'video.vivix');
   // normal search needs every word
   assert.deepEqual(types(search('de', 'participant', 'zeitlupe xyzxyz')), []);
 }

@@ -128,6 +128,41 @@ async function main() {
       assert.match(require('../lib/juice').message('key', 'de'), /Einstellungen → Dienste/);
     }
 
+    // Vivix key (node video.vivix): whitelisted, stored with mode 600, masked, mirrored into the environment that lib/vivix.js reads on every request;
+    // the value in the settings wins over the server environment, removing it falls back to the environment
+    assert.ok(SETTING_NAMES.includes('VIVIX_API_KEY'));
+    {
+      const vivixFile = path.join(directory, 'vivix-settings.json');
+      const vivixEnv = { VIVIX_API_KEY: 'ms_live_env_only_fallback_0000' };
+      const vivixStore = createSettingsStore({ file: vivixFile, env: vivixEnv });
+      vivixStore.loadSettings();
+      const authorizations = [];
+      const client = require('../lib/vivix').createClient({ env: vivixEnv, fetchImpl: async (_url, options) => {
+        authorizations.push(options.headers.Authorization);
+        return new Response(JSON.stringify({ code: 0, data: options.method === 'POST'
+          ? { results: [{ job_id: 'job_settings', status: 'queued' }] }
+          : { job_id: 'job_settings', status: 'succeeded', video_url: 'https://static.vivi-x.ai/settings.mp4' } }));
+      } });
+      await client.generate({ model: 'vivix-w1.2', jobs: [{}] });
+      assert.equal(client.hasKey(), true, 'the environment key counts');
+      assert.deepEqual(vivixStore.listSettingsStatus().find((entry) => entry.name === 'VIVIX_API_KEY'), { name: 'VIVIX_API_KEY', source: 'env', masked: 'ms_l…0000' });
+      vivixStore.setSetting('VIVIX_API_KEY', ' ms_live_from_settings_not_real_1234 ');
+      assert.equal(vivixEnv.VIVIX_API_KEY, 'ms_live_from_settings_not_real_1234', 'the settings win and are used without a restart');
+      await client.generate({ model: 'vivix-w1.2', jobs: [{}] });
+      assert.deepEqual(authorizations, ['Bearer ms_live_env_only_fallback_0000', 'Bearer ms_live_env_only_fallback_0000', 'Bearer ms_live_from_settings_not_real_1234', 'Bearer ms_live_from_settings_not_real_1234']);
+      const status = vivixStore.listSettingsStatus().find((entry) => entry.name === 'VIVIX_API_KEY');
+      assert.deepEqual(status, { name: 'VIVIX_API_KEY', source: 'settings', masked: 'ms_l…1234' });
+      assert.ok(!JSON.stringify(vivixStore.listSettingsStatus()).includes('from_settings_not_real'), 'the status never carries the key');
+      assert.equal(fs.statSync(vivixFile).mode & 0o777, 0o600);
+      vivixStore.setSetting('VIVIX_API_KEY', '');
+      assert.equal(vivixEnv.VIVIX_API_KEY, 'ms_live_env_only_fallback_0000', 'removing the setting falls back to the environment');
+      const bare = {};
+      const bareStore = createSettingsStore({ file: path.join(directory, 'vivix-bare.json'), env: bare });
+      bareStore.loadSettings();
+      assert.equal(require('../lib/vivix').createClient({ env: bare }).hasKey(), false);
+      assert.match(require('../lib/vivix').message('key', 'de'), /Einstellungen → Dienste/);
+    }
+
     // plain on/off switches: a default, a whitelist, stored under "preferences", never in the key list
     assert.equal(settings.getPreference('askVideoModel'), true, 'the video model is asked by default');
     assert.deepEqual(settings.listPreferences(), { askVideoModel: true, higgsfieldUsdPerCredit: null, magnificUsdPerCredit: null });
