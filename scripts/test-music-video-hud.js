@@ -1378,7 +1378,7 @@ async function testFfmpegPostPass(binaries) {
 
 // Separate runner entries keep independent real-ffmpeg scenarios within the per-file hang guard.
 async function testNode(binaries, group) {
-  assert.ok(['validation', 'render', 'style', 'options'].includes(group), `unknown node test group: ${group}`);
+  assert.ok(['validation', 'render', 'style', 'options', 'speech'].includes(group), `unknown node test group: ${group}`);
   const store = require('../lib/store');
   const assets = require('../lib/nodes/assets');
   const registryModule = require('../lib/nodes/registry');
@@ -1400,7 +1400,7 @@ async function testNode(binaries, group) {
   const portsOf = (list) => list.map((port) => [port.id, port.type, Boolean(port.required)]);
   assert.deepEqual(portsOf(def.inputs), [['video', 'video', true], ['audio', 'audio', true], ['graphics', 'text', true]]);
   assert.deepEqual(portsOf(def.outputs), [['video', 'video', false], ['sheet', 'image', false]]);
-  assert.deepEqual(real.normalizeParams(def, {}), { theme: 'auto', accent: '#3B82F6', karaoke: false, slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', effects: 'strong', grain: 0.35, glitch: 0.6, variation: 0, endcard: true, quality: 'standard', led_screen: 'off', led_size: 5, led_strength: 0.75 });
+  assert.deepEqual(real.normalizeParams(def, {}), { mode: 'music', theme: 'auto', accent: '#3B82F6', karaoke: false, slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', effects: 'strong', grain: 0.35, glitch: 0.6, variation: 0, endcard: true, quality: 'standard', led_screen: 'off', led_size: 5, led_strength: 0.75 });
   // WP45, WP49: the beat effects, strong by default; off makes the film of before (scripts/test-music-video-hud-effects.js)
   assert.deepEqual(def.params.find((param) => param.id === 'effects').options, ['off', 'subtle', 'strong', 'wild']);
   assert.deepEqual(real.checkParams(def, real.normalizeParams(def, { effects: 'wild' })), []);
@@ -1730,6 +1730,25 @@ async function testNode(binaries, group) {
       reset();
       await exec(makeCtx(), { video, audio: song, graphics: textValue(JSON.stringify(planned)) }, { theme: 'hud', quality: 'draft', glitch: 0 });
       assert.ok(!submits[0].html.includes('data-theme'), 'the chosen style wins over the plan');
+    }
+
+    if (group === 'speech') {
+      reset();
+      const video = await baseVideo(10);
+      const ctx = makeCtx();
+      const result = await exec(ctx, { video, audio: song, graphics: textValue(planFor(8)) }, { mode: 'speech', theme: 'news', effects: 'wild', glitch: 1, chorus_words: 'on', grain: 0, endcard: false, quality: 'draft' });
+      assert.ok(ctx.logs.some((line) => /Speech mode: effects off, glitch 0 and chorus words off/.test(line)));
+      assert.ok(ctx.logs.some((line) => /effects off/.test(line)));
+      for (const submit of submits) {
+        const data = JSON.parse(/window\.__HUD_DATA=(.*?);<\/script>/s.exec(submit.html)[1]);
+        assert.deepEqual(data.graphics.devices, []);
+        assert.deepEqual(data.graphics.hud.drops, []);
+        for (const id of ['beats', 'downbeats', 'hits', 'energy']) assert.deepEqual(data.graphics.music[id], []);
+        assert.ok(!submit.html.includes('window.__HUD_FX=') && !submit.html.includes('id="l-words"'));
+        assert.ok(submit.html.includes('Empty beat arrays otherwise'));
+      }
+      const info = await probe(assets.assetFilePath(result.variants[0].video));
+      assert.equal(post.verifyOutput(info, { frames: 192, seconds: 8 }).length, 0);
     }
 
     /* the karaoke switch and the end card switch reach the page */

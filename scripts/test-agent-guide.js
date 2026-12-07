@@ -21,7 +21,7 @@ const TOOL_NAMES = new Set([
 
 async function main() {
   const topics = listTopics();
-  assert.deepEqual(topics.map((topic) => topic.id), ['workflow-basics', 'hud-music-video', 'guest-character', 'costs', 'timeline-review', 'influencers']);
+  assert.deepEqual(topics.map((topic) => topic.id), ['workflow-basics', 'hud-music-video', 'guest-character', 'news-show', 'costs', 'timeline-review', 'influencers']);
   assert.deepEqual(listTopics(), topics, 'stable order');
   for (const topic of topics) {
     assert.ok(topic.title && topic.summary);
