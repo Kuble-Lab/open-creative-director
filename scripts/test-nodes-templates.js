@@ -51,6 +51,7 @@ const EXPECTED = [
   'music-video-hud-suno',
   'music-video-hud-suno-direct',
   'music-video-stills',
+  'news-show-spoken',
   'photo-slideshow',
   'photo-to-3d',
   'replace-people-in-video',
@@ -85,6 +86,8 @@ function requirementsOf(type) {
   else if (type === 'music_video.plan' || type === 'music_video.hud_plan') keys.push('openrouter', 'ffmpeg');
   else if (type === 'music_video.hud_render') keys.push('rendernode', 'ffmpeg');
   else if (type === 'explainer.plan') keys.push('openrouter');
+  else if (type === 'audio.dialogue') keys.push('elevenlabs', 'ffmpeg');
+  else if (type === 'audio.mix_bed') keys.push('ffmpeg');
   else if (type === 'explainer.voice') keys.push('elevenlabs', 'ffmpeg');
   else if (type === 'explainer.scene') keys.push('openrouter', 'rendernode', 'ffmpeg');
   else if (type === 'doc.read') keys.push('poppler');
@@ -200,6 +203,7 @@ async function main() {
       'music-video-hud-suno-direct': ['n29', 'n32@2', 'n20@3', 'n21@3', 'n22@3', 'n23@3', 'n24@3'],
       // WP53: the event video shows the music, the board and the chosen shots before the AI clips, the depth maps, the voice, the cut and the render
       'event-video': ['n23', 'n24', 'n25'],
+      'news-show-spoken': ['n30', 'n20', 'n21', 'n36', 'n22', 'n23', 'n24'],
       // the advertising spot: the storyboard first, then the pictures of the shots, before the clips are paid
       'ad-spot': ['n13', 'n14@2'],
       'ad-spot-portrait': ['n13', 'n14@2']
@@ -431,7 +435,7 @@ async function main() {
       // every param of every node is one of the node with a valid value (nothing is dropped by the import)
       for (const node of hudDoc.graph.nodes) {
         // Cache-omitted controls and text slots stay absent from saved templates; normalization supplies their exact defaults.
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // Nano Banana 2.1 is set on the node of the character sheet and on every node of the pictures (the choice of the owner, not the default of the
@@ -512,7 +516,7 @@ async function main() {
       const elevenDoc = byId['music-video-hud-elevenlabs'];
       const elevenNode = (id) => elevenDoc.graph.nodes.find((node) => node.id === id);
       for (const node of elevenDoc.graph.nodes) {
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // the chain from the analysis to the film is the one of the first template, node by node (only the place on the canvas differs)
@@ -738,7 +742,12 @@ async function main() {
       const ad = noAudio.find((item) => item.id === 'image-to-ad');
       assert.equal(ad.available, false);
       assert.deepEqual(ad.missing, [{ key: 'elevenlabs', reason: 'ELEVENLABS_API_KEY is not set' }]);
-      assert.ok(noAudio.filter((item) => !['ad-spot', 'ad-spot-portrait', 'event-video', 'image-to-ad', 'talking-portrait', 'video-with-music', 'song-from-idea', 'music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'explainer-video', 'explainer-video-topic', 'explainer-video-presenter', 'typography-video', 'typography-video-text', 'motion-video-storyboard', 'rough-cut-subtitles', 'social-clips'].includes(item.id)).every((item) => item.available));
+      assert.ok(noAudio.filter((item) => !['ad-spot', 'ad-spot-portrait', 'event-video', 'image-to-ad', 'talking-portrait', 'video-with-music', 'song-from-idea', 'music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'explainer-video', 'explainer-video-topic', 'explainer-video-presenter', 'typography-video', 'typography-video-text', 'motion-video-storyboard', 'rough-cut-subtitles', 'social-clips', 'news-show-spoken'].includes(item.id)).every((item) => item.available));
+      for (const requirement of byId['news-show-spoken'].requires) {
+        const unavailable = templates.listTemplates({ lang: 'en', checks: { ...allOn, [requirement]: () => 'missing for test' } }).find((item) => item.id === 'news-show-spoken');
+        assert.equal(unavailable.available, false);
+        assert.deepEqual(unavailable.missing, [{ key: requirement, reason: 'missing for test' }]);
+      }
       // the explainer videos (and the two typography videos, WP40) speak with ElevenLabs
       for (const id of ['explainer-video', 'explainer-video-topic', 'explainer-video-presenter', 'typography-video', 'typography-video-text', 'motion-video-storyboard']) {
         assert.deepEqual(noAudio.find((item) => item.id === id).missing, [{ key: 'elevenlabs', reason: 'ELEVENLABS_API_KEY is not set' }], `${id}: the voice comes from ElevenLabs`);
@@ -769,7 +778,7 @@ async function main() {
       assert.equal(portrait.available, false);
       assert.deepEqual(portrait.missing, [{ key: 'fal', reason: 'FAL_KEY is not set' }]);
       assert.deepEqual(portrait.requires, ['fal', 'elevenlabs']);
-      assert.ok(noFal.filter((item) => !['event-video', 'talking-portrait', 'photo-to-3d', 'music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'explainer-video-presenter', 'video-cutout-overlay', 'replace-people-in-video'].includes(item.id)).every((item) => item.available));
+      assert.ok(noFal.filter((item) => !['event-video', 'talking-portrait', 'photo-to-3d', 'music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'explainer-video-presenter', 'video-cutout-overlay', 'replace-people-in-video', 'news-show-spoken'].includes(item.id)).every((item) => item.available));
       assert.deepEqual(noFal.find((item) => item.id === 'explainer-video-presenter').missing, [{ key: 'fal', reason: 'FAL_KEY is not set' }], 'only the presenter needs fal.ai (the lip sync); the other two explainer videos run without it');
       assert.deepEqual(noFal.find((item) => item.id === 'music-video').missing, [{ key: 'fal', reason: 'FAL_KEY is not set' }], 'the story clips and the lip sync of the singer scenes run on fal.ai');
       assert.deepEqual(noFal.find((item) => item.id === 'music-video-stills').missing, [{ key: 'fal', reason: 'FAL_KEY is not set' }], 'the lip sync of the singer scenes still does');
@@ -825,7 +834,7 @@ async function main() {
       assert.equal(new Set(templates.ORDER).size, templates.ORDER.length);
       // WP44: the three films in the HUD style and the Suno pack follow the older music videos (the one with the song by Suno right after the one
       // with the song by ElevenLabs), the dubbing stays last
-      assert.deepEqual(templates.ORDER.slice(templates.ORDER.indexOf('music-video')), ['music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'suno-song-pack', 'suno-song', 'dub-clip']);
+      assert.deepEqual(templates.ORDER.slice(templates.ORDER.indexOf('music-video')), ['music-video', 'music-video-stills', 'music-video-hud', 'music-video-hud-guest', 'music-video-hud-elevenlabs', 'music-video-hud-suno', 'music-video-hud-suno-direct', 'news-show-spoken', 'suno-song-pack', 'suno-song', 'dub-clip']);
 
       // the new ones: shapes, cheap defaults, usable for participants (no Higgsfield, no credits)
       assert.deepEqual(types('image-to-video'), ['input.image', 'input.prompt', 'video.seedance', 'output.result']);

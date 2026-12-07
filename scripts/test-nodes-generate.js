@@ -985,7 +985,7 @@ async function main() {
       const musicPlan = require('../public/nodes/music-plan');
 
       // definitions: ports, params, cost, availability for everybody with a key
-      assert.deepEqual([music.inputs.map((p) => `${p.id}:${p.type}${p.required ? '!' : ''}`), music.outputs.map((p) => `${p.id}:${p.type}`)], [['prompt:text', 'plan:text', 'match:video'], ['audio:audio']]);
+      assert.deepEqual([music.inputs.map((p) => `${p.id}:${p.type}${p.required ? '!' : ''}`), music.outputs.map((p) => `${p.id}:${p.type}`)], [['prompt:text', 'plan:text', 'match:video', 'length:number'], ['audio:audio']]);
       assert.deepEqual([planNode.inputs.map((p) => `${p.id}:${p.type}${p.required ? '!' : ''}`), planNode.outputs.map((p) => `${p.id}:${p.type}`)], [['prompt:text!'], ['plan:text']]);
       assert.equal(music.paid, true);
       assert.deepEqual([music.cost.unit, music.cost.history], ['usd', false]);
@@ -1066,6 +1066,13 @@ async function main() {
       assert.equal(composed.at(-1).lengthMs, 600000, 'at most 600 s');
       duration = 0;
       await assert.rejects(execute(registry, 'audio.music', makeCtx(sessionId), { prompt: text('upbeat'), match: video1 }), /length of the video/);
+      // A connected number is rounded up/clamped, wins over a video and is not available for estimates.
+      for (const [value, expected] of [[12.1, 13000], [1.2, 3000], [900, 600000]]) {
+        await execute(registry, 'audio.music', makeCtx(sessionId), { prompt: text('news bed'), length: { type: 'number', value }, match: video1 });
+        assert.equal(composed.at(-1).lengthMs, expected);
+      }
+      assert.equal(music.cost.estimate(defaults, { connected: new Set(['length']) }), null);
+      await assert.rejects(execute(registry, 'audio.music', makeCtx(sessionId), { prompt: text('news bed'), length: { type: 'number', value: 0 } }), /length/);
       // a plan wins over the video
       const calls2 = composed.length;
       await execute(registry, 'audio.music', makeCtx(sessionId), { plan: text(planText), match: video1 });
