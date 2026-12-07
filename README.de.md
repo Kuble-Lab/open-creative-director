@@ -472,6 +472,10 @@ location /supercomputer/ {
 | `get_guide` | Lesen | Listet Leitfaden-Themen; mit topic den Text lesen. Vor dem Bauen oder Starten workflow-basics lesen. |
 | `get_workflow_results` | Lesen | Ergebnistexte und Dateilinks mit asset_id; Verlaufseinträge mit entry_id |
 | `get_workflow_costs` | Lesen | Bisherige Kosten eines Workflows |
+| `get_timeline` | Lesen | Clips eines Schnitts in der Timeline-Abnahme: Platz, Status, Herkunft, Standbild, Feedback |
+| `review_timeline_clips` | Starten | Timeline-Clips abnehmen oder wieder öffnen |
+| `timeline_clip_feedback` | Starten | Feedback zu einem Clip (auch zu seinem Standbild); gibt den Lauf-Auftrag zurück |
+| `reapply_timeline_feedback` | Starten | Feedback erneut anwenden, das nach neuem Plan nicht mehr greift; gibt den Lauf-Auftrag zurück |
 | `resume_run` | Lesen und starten | Setzt awaiting_approval nach dem Ja der Person fort, mit run_id und max_usd |
 | `duplicate_workflow` | Lesen und starten | Kopiert einen Workflow, optional mit neuem Namen |
 | `delete_result_entry` | Lesen und starten | Löscht einen Ergebnis-Verlaufseintrag erst nach dem Ja der Person, mit confirm: true |
