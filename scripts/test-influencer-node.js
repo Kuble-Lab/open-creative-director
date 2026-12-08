@@ -6,11 +6,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { createIsolatedApp } = require('./support/isolated-app');
 
+// Updated 2026-12-08: the image nodes of the templates now default to Nano Banana 3 (model param), so their keys changed on purpose.
 const BASELINES = {
-  'music-video-hud': 'fe423ef932ff17878aac10f0468bc2b6e4f49b03fb1e2fa712653c20e091fe6f',
-  'music-video-hud-elevenlabs': '08caae34f700b3ff84892c759b953245845408c6eb366b7cd988ee183208810f',
-  'music-video-hud-suno': 'f6f1da17ca824c5d8bb9d319db0be9e79ff6b22a4cf6c5d511461312261a4db4',
-  'music-video-hud-suno-direct': '9f81681d9210a6345325751e85b3706bf4ba7659aeffe2695e267accd3937252'
+  'music-video-hud': '82f37cc84d1c09b632d5abe70786d365892d809a666e21968c411e11728256b4',
+  'music-video-hud-elevenlabs': '2e9f18806fc34a3323f9421b9c939a0fa14873ff7f215ae5f2981bb0893450cd',
+  'music-video-hud-suno': 'a92fe5d5e23970051c96561d4f3e7edd811a8ef6795538940f825e615bddd186',
+  'music-video-hud-suno-direct': '1a67276de2313a51425ac93c1e03eea780831910288bc90f5794b5fe1088694a'
 };
 const STAFF = 'one@staff.example.com';
 const node = (id, type, params = {}) => ({ id, type, typeVersion: 1, x: 0, y: 0, params });
