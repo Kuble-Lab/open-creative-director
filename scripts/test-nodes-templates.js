@@ -438,9 +438,9 @@ async function main() {
         const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
-      // Nano Banana 2.1 is set on the node of the character sheet and on every node of the pictures (the choice of the owner, not the default of the
+      // Nano Banana 3 is set on the node of the character sheet and on every node of the pictures (the choice of the owner, not the default of the
       // settings); the sheet is a portrait (the prompt is a head-and-shoulders portrait), the pictures are 16:9, one per unit
-      for (const id of ['n5', 'n9', 'n10', 'n11']) assert.equal(hudNode(id).params.model, 'google/gemini-nano-banana-2.1', `${id}: Nano Banana 2.1`);
+      for (const id of ['n5', 'n9', 'n10', 'n11']) assert.equal(hudNode(id).params.model, 'google/gemini-nano-banana-3', `${id}: Nano Banana 3`);
       assert.deepEqual([hudNode('n5').params.aspect_ratio, hudNode('n5').params.count], ['3:4', 1]);
       for (const id of ['n9', 'n10', 'n11']) assert.deepEqual([hudNode(id).params.aspect_ratio, hudNode(id).params.count], ['16:9', 1], `${id}: 16:9, one picture per unit`);
       assert.equal(hudDoc.graph.nodes.filter((node) => node.type === 'image.generate' || node.type === 'image.edit').length, 4, 'no other picture node');

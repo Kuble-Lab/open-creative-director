@@ -29,6 +29,7 @@ const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
 // clearly no real key: in no format of Google, so no secret scanner takes it for one
 const KEY = 'test-only-gemini-key-not-real';
 const NANO = 'google/gemini-nano-banana-2.1';
+const NANO_3 = 'google/gemini-nano-banana-3';
 const PRO = 'google/gemini-3-pro-image';
 const GPT = 'openai/gpt-image-2';
 const endpoint = (code) => `https://generativelanguage.googleapis.com/v1beta/models/${code}:generateContent`;
@@ -130,8 +131,10 @@ async function ask(answer, payload = { model: NANO, prompt: 'x', n: 1 }, options
 /* ---------- the table, the key, what goes to Google ---------- */
 
 function testTableAndAccepts() {
-  assert.deepEqual(Object.keys(gemini.MODELS), [NANO, PRO], 'one table with the two Google models');
+  assert.deepEqual(Object.keys(gemini.MODELS), [NANO, NANO_3, PRO], 'one table with the three Google models');
   assert.equal(gemini.MODELS[NANO].code, 'gemini-nano-banana-2.1');
+  assert.equal(gemini.MODELS[NANO_3].code, 'gemini-nano-banana-3');
+  assert.deepEqual(gemini.MODELS[NANO_3].usdPerMillionTokens, { input: 1.5, text: 7.5, image: 30 });
   assert.equal(gemini.MODELS[PRO].code, 'gemini-3-pro-image', 'the stable code, not the preview');
   assert.deepEqual(gemini.MODELS[NANO].usdPerMillionTokens, { input: 1.5, text: 7.5, image: 30 });
   assert.deepEqual(gemini.MODELS[PRO].usdPerMillionTokens, { input: 2, text: 12, image: 120 });
@@ -144,6 +147,7 @@ function testTableAndAccepts() {
   setEnv('GEMINI_API_KEY', KEY);
   assert.equal(gemini.hasKey(), true, 'a key of any form: no prefix is checked');
   assert.equal(gemini.accepts(base), true);
+  assert.equal(gemini.accepts({ ...base, model: NANO_3 }), true);
   assert.equal(gemini.accepts({ model: PRO, prompt: 'x' }), true, 'n may be left out');
   for (const ratio of tools.IMAGE_RATIOS) assert.equal(gemini.accepts({ ...base, aspect_ratio: ratio }), true, `every ratio of the app: ${ratio}`);
   const ref = (url, type = 'image_url') => ({ type, image_url: { url } });
@@ -187,6 +191,10 @@ async function testRequest() {
   assert.doesNotMatch(call.body, /responseFormat/, 'the field of the examples of the docs answers 400 (checked 2026-10-09)');
   assert.ok(call.signal instanceof AbortSignal, 'a timer guards the request');
   assert.deepEqual(result, { data: [{ b64_json: PNG_B64, media_type: 'image/png' }], usage: { cost: 0.034 } }, 'no usage: the list price');
+
+  await ask(image(), { model: NANO_3, prompt: 'A red kite', n: 1, aspect_ratio: '16:9' });
+  assert.equal(google.calls[0].url, endpoint('gemini-nano-banana-3'));
+  assert.deepEqual(bodyOf(google.calls[0]), bodyOf(call));
 
   // Nano Banana Pro without a ratio: its code, the size only
   await ask(image(), { model: PRO, prompt: 'Portrait', n: 1 });
@@ -260,6 +268,8 @@ async function testAnswers() {
   assert.equal(await costOf({ promptTokenCount: 2800, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }] }, PRO), 0.14, '(2800 x 2 + 1120 x 120) / 1e6');
   // no image tokens: the list price of lib/image-models.js, never 0
   assert.equal(await costOf(undefined), 0.034);
+  assert.equal(await costOf(undefined, NANO_3), 0.034);
+  assert.equal(await costOf({ promptTokenCount: 100, thoughtsTokenCount: 300, candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 40 }, { modality: 'IMAGE', tokenCount: 1120 }] }, NANO_3), 0.0363);
   assert.equal(await costOf(undefined, PRO), 0.134);
   assert.equal(await costOf({ promptTokenCount: 0, candidatesTokenCount: 0 }), 0.034);
   assert.equal(await costOf({ candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 20 }] }), 0.034);
@@ -619,9 +629,9 @@ function testTexts() {
   const dictionaries = loadTexts('de').I18N;
   for (const lang of ['de', 'en', 'es']) {
     assert.equal(dictionaries[lang]['settings.label.GEMINI_API_KEY'], 'Google AI Studio (Gemini API)', lang);
-    assert.match(dictionaries[lang]['settings.help.GEMINI_API_KEY'], /Nano Banana 2\.1 .*Nano Banana Pro .*Google.*OpenRouter.*OpenRouter/, lang);
+    assert.match(dictionaries[lang]['settings.help.GEMINI_API_KEY'], /Nano Banana 3, Nano Banana 2\.1 .*Nano Banana Pro .*Google.*OpenRouter.*OpenRouter/, lang);
   }
-  assert.match(dictionaries.de['settings.help.GEMINI_API_KEY'], /^Ist der Schlüssel gesetzt, laufen Nano Banana 2\.1 und Nano Banana Pro direkt bei Google auf deinem eigenen Kontingent, sonst über OpenRouter\./);
+  assert.match(dictionaries.de['settings.help.GEMINI_API_KEY'], /^Ist der Schlüssel gesetzt, laufen Nano Banana 3, Nano Banana 2\.1 und Nano Banana Pro direkt bei Google auf deinem eigenen Kontingent, sonst über OpenRouter\./);
 
   // the Google key: its readable name, the technical name next to the status, a masked field, the hint; the other keys as before
   const texts = (row, className) => row.find((node) => node.className.split(' ').includes(className)).map((node) => node.textContent);

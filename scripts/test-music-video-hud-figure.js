@@ -204,7 +204,7 @@ function testKeys() {
     const selector = doc.graph.nodes.find((node) => node.type === 'input.image_model');
     assert.equal(selector.id, 'n31');
     assert.equal(selector.title, 'Image model');
-    assert.deepEqual(selector.params, { model: 'google/gemini-nano-banana-2.1' });
+    assert.deepEqual(selector.params, { model: 'google/gemini-nano-banana-3' });
     assert.deepEqual(doc.graph.edges.filter((edge) => edge.from.node === selector.id).map((edge) => [edge.from.port, edge.to.node, edge.to.port]), ['n5', 'n9', 'n10', 'n11'].map((node) => ['model', node, 'model']));
     assert.ok(doc.app.inputs.some((entry) => entry.node === selector.id && entry.param === 'model' && entry.label === 'Image model'));
     const field = require('../lib/nodes/run-service').inputDescriptors(doc.graph, doc.app, registry).find((entry) => entry.id === 'n31.model');
@@ -250,7 +250,7 @@ function testKeys() {
   assert.deepEqual([flag.kind, flag.default, flag.cacheOmitDefault], ['boolean', false, true]);
   // the sheet with images is another key than without (without, it is the key of main: MAIN_KEYS above)
   const sheet = registry.get('image.generate');
-  const sheetParams = engine.effectiveParams(registry, sheet, { id: 'n5', type: 'image.generate', params: { model: 'google/gemini-nano-banana-2.1', prompt: '', aspect_ratio: '3:4', count: 1 } });
+  const sheetParams = engine.effectiveParams(registry, sheet, { id: 'n5', type: 'image.generate', params: { model: 'google/gemini-nano-banana-3', prompt: '', aspect_ratio: '3:4', count: 1 } });
   const prompt = { prompt: types.textValue('x') };
   assert.notEqual(engine.computeCacheKey(sheet, sheetParams, prompt), engine.computeCacheKey(sheet, sheetParams, { ...prompt, images: types.listValue('image', [{ type: 'image', sessionId: 'S', assetId: 'a' }]) }));
 }
@@ -265,7 +265,7 @@ function testTemplates() {
     assert.equal(figures.figureOf(hudPlan.parseFigure(plan.params.figure))?.id, 'claudia');
     const into = doc.graph.edges.filter((edge) => edge.to.node === sheet.id).map((edge) => `${edge.from.node}.${edge.from.port}>${edge.to.port}`);
     assert.deepEqual(into, [`${plan.id}.sheet_prompt>prompt`, `${plan.id}.sheet_refs>images`, 'n31.model>model'], `${id}: the prompt and the images of the sheet come from the planner`);
-    assert.deepEqual([sheet.params.model, sheet.params.aspect_ratio], ['google/gemini-nano-banana-2.1', '3:4']);
+    assert.deepEqual([sheet.params.model, sheet.params.aspect_ratio], ['google/gemini-nano-banana-3', '3:4']);
     // the pictures of the units still take the sheet, nothing else
     for (const edit of doc.graph.nodes.filter((node) => node.type === 'image.edit')) {
       assert.deepEqual(doc.graph.edges.filter((edge) => edge.to.node === edit.id && edge.to.port === 'images').map((edge) => `${edge.from.node}.${edge.from.port}`), [`${sheet.id}.image`]);
