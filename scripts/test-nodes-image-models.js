@@ -43,6 +43,7 @@ const NANO = 'google/gemini-3-pro-image';
 const SUNBURST = 'openai/gpt-image-2.6-sunburst';
 const FLARE = 'openai/gpt-image-2.6-flare';
 const NANO_21 = 'google/gemini-nano-banana-2.1';
+const NANO_3 = 'google/gemini-nano-banana-3';
 const ONE_REF = 'vendor/one-ref';
 const TEXT_ONLY = 'vendor/text-only';
 const NEEDS_REF = 'vendor/needs-ref';
@@ -88,14 +89,14 @@ const imageResponse = (cost = 0.04) => ({ data: [{ b64_json: PNG_B64, media_type
 /* ---------- config ---------- */
 
 function testConfig() {
-  assert.deepEqual(DEFAULT_CONFIG.imageModels, [GPT, NANO, NANO_21, SUNBURST]);
+  assert.deepEqual(DEFAULT_CONFIG.imageModels, [GPT, NANO, NANO_21, NANO_3, SUNBURST]);
   // the model of imageModel always comes first, whatever the list says; duplicates and unusable entries are dropped
   assert.deepEqual(normaliseImageModels([NANO, GPT, NANO], GPT), [GPT, NANO]);
   assert.deepEqual(normaliseImageModels([NANO], 'vendor/other'), ['vendor/other', NANO]);
   assert.deepEqual(normaliseImageModels(['', 7, null, 'no-slash', 'has space/x', `vendor/${'x'.repeat(250)}`, ' vendor/ok '], GPT), [GPT, 'vendor/ok']);
   // missing or not a list: the default list (the operator did not choose)
-  assert.deepEqual(normaliseImageModels(undefined, GPT), [GPT, NANO, NANO_21, SUNBURST]);
-  assert.deepEqual(normaliseImageModels('x/y', GPT), [GPT, NANO, NANO_21, SUNBURST]);
+  assert.deepEqual(normaliseImageModels(undefined, GPT), [GPT, NANO, NANO_21, NANO_3, SUNBURST]);
+  assert.deepEqual(normaliseImageModels('x/y', GPT), [GPT, NANO, NANO_21, NANO_3, SUNBURST]);
   // an empty list is a choice: only the model of the configuration
   assert.deepEqual(normaliseImageModels([], GPT), [GPT]);
   const loaded = loadConfig();
@@ -140,6 +141,11 @@ async function testModelLibrary() {
   assert.equal(imageModels.displayName(NOT_LISTED), 'not-listed');
 
   // prices: only where they are known, never 0
+  assert.deepEqual(imageModels.referenceLimits(NANO_3), { min: 0, max: 14 });
+  assert.equal(imageModels.estimateUsd(NANO_3), 0.034);
+  assert.equal(imageModels.referenceUsd(NANO_3), 0.00084);
+  assert.equal(imageModels.displayName(NANO_3), 'Nano Banana 3');
+  assert.equal(imageModels.isAllowed({ imageModel: GPT, imageModels: DEFAULT_CONFIG.imageModels }, NANO_3), true, 'on the default list');
   assert.equal(imageModels.estimateUsd(NANO), 0.134);
   // Nano Banana 2.1 (2026-10-06): 14 references from the profile, 1120 tokens of a 1K image at 0.00003 USD = 0.0336, rounded up
   assert.deepEqual(imageModels.referenceLimits(NANO_21), { min: 0, max: 14 });

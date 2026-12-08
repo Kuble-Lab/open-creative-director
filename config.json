@@ -4,6 +4,7 @@
     "openai/gpt-image-2",
     "google/gemini-3-pro-image",
     "google/gemini-nano-banana-2.1",
+    "google/gemini-nano-banana-3",
     "openai/gpt-image-2.6-sunburst"
   ],
   "videoModel": "bytedance/seedance-2.5",
