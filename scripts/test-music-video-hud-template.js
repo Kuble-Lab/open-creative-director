@@ -11,7 +11,7 @@
 //     the real render node (HUD page and finishing): doubles only for what costs money or needs the network (the times of the lyrics,
 //     the analysis of the song, the images, the lip sync, the video clips, the depth maps, the language model and the render node itself).
 //     Step 1 (the marked outputs) makes the board, the character sheet and the pictures and nothing expensive; step 2 makes the rest from
-//     the cache. The pictures use Nano Banana 2.1 with the character sheet as reference, captions are off in the base cut and the karaoke
+//     the cache. The pictures use Nano Banana 3 with the character sheet as reference, captions are off in the base cut and the karaoke
 //     line is off in the render, the lists fit the cut (sung, story and still clips), the style "Kuble" reaches the plan and the render
 //   - the same template without an idea (WP48): step 1 asks the model for the brief, then for the plan, the brief is a result of step 1 and the
 //     board says that it was written; a second step 1 and step 2 take the brief and the plan from the cache (no new brief, nothing paid twice)
@@ -41,7 +41,7 @@ const { makeSong, goodAnswer } = require('./support/hud-plan-fixtures');
 
 const execFileAsync = promisify(execFile);
 const STAFF = 'staff1@staff.example.com';
-const NANO_BANANA = 'google/gemini-nano-banana-2.1';
+const NANO_BANANA = 'google/gemini-nano-banana-3';
 
 // The figure Claudia (E of the prompt book): the default of the field "Figure", word for word.
 const CLAUDIA = `NAME: Claudia
@@ -294,7 +294,7 @@ async function run(iso) {
         assert.match(text, rx(/board/, /Board/, /tablero/), `${lang}: the board is approved first`);
         assert.match(text, rx(/AI-generated/, /KI-generiert/, /generado con IA/), `${lang}: the end card says that it is AI`);
         assert.match(text, rx(/credits the figure/, /nennt die Figur im Credit/, /da el crédito de la figura/), `${lang}: and credits the figure`);
-        assert.match(text, rx(/Nano Banana 2\.1/, /Nano Banana 2\.1/, /Nano Banana 2\.1/));
+        assert.match(text, rx(/Nano Banana 3/, /Nano Banana 3/, /Nano Banana 3/));
       }
       assert.match(resolved('suno-song-pack', lang).description, rx(/confirm/, /Bestätigung/, /confirmes/), `${lang}: C charges nothing before the confirmation`);
     }
@@ -326,7 +326,7 @@ async function run(iso) {
       for (const part of kept) assert.ok(text.includes(part), `${lang}: the description says word for word: ${part}`);
       assert.match(text, rx(/6 US cents/, /6 US-Cent/, /6 centavos/), `${lang}: the price of the pack`);
       for (const block of ['TITLE', 'STYLE', 'EXCLUDE', 'LYRICS']) assert.match(text, new RegExp(block), `${lang}: the description names ${block}`);
-      assert.match(text, /Nano Banana 2\.1/);
+      assert.match(text, /Nano Banana 3/);
       assert.match(text, rx(/your song/, /eigener Song/, /tu propia canción/), `${lang}: it names the template it takes the film from`);
     }
   }
@@ -667,7 +667,7 @@ async function run(iso) {
       assert.match(board, /estimate \d+\.\d\d USD$/m, 'the estimate is on the board');
       // the result "Brief" is the brief written from the idea
       assert.deepEqual((await shown(workflow, 'n30')).map((item) => [item.type, item.value]), [['text', BRIEF_TEXT]]);
-      // the character sheet: the sheet prompt of the planner, a portrait, Nano Banana 2.1
+      // the character sheet: the sheet prompt of the planner, a portrait, Nano Banana 3
       assert.equal(seen.sheet.length, 1);
       assert.deepEqual([seen.sheet[0].prompt, seen.sheet[0].model, seen.sheet[0].aspect, seen.sheet[0].count], [hudPlan.sheetPrompt(FIGURE, 'claudia'), NANO_BANANA, '3:4', 1]);
       // WP50: the official images of Claudia go with it, as assets of the workflow, byte for byte the files of the repository
@@ -685,14 +685,14 @@ async function run(iso) {
       const [boardForSheet] = await shown(workflow, 'n20');
       assert.match(boardForSheet.value, /^SHEET {6}the portrait sheet gets 3 official reference images of Claudia/m, 'the board says it');
       officialRefs = seen.sheet[0].references.map((item) => item.assetId);
-      // the pictures: one per unit, Nano Banana 2.1, 16:9, the sheet as the reference, the prefix says what the sheet is
+      // the pictures: one per unit, Nano Banana 3, 16:9, the sheet as the reference, the prefix says what the sheet is
       const sheetValue = (await resultOf(workflow, 'n5')).variants[0].image;
       let brollPictures = 0;
       for (const [nodeId, count] of [['n9', STATS.sung], ['n10', STATS.story], ['n11', STATS.still]]) {
         const items = seen.image[nodeId];
         assert.equal(items.length, count, `${nodeId}: one picture per unit`);
         for (const item of items) {
-          assert.deepEqual([item.model, item.aspect, item.count], [NANO_BANANA, '16:9', 1], `${nodeId}: Nano Banana 2.1, 16:9, one picture`);
+          assert.deepEqual([item.model, item.aspect, item.count], [NANO_BANANA, '16:9', 1], `${nodeId}: Nano Banana 3, 16:9, one picture`);
           assert.deepEqual(item.references, [sheetValue.assetId], `${nodeId}: the character sheet is the reference`);
           assert.ok(item.prompt.startsWith('The attached image is the character sheet of the main person.'), `${nodeId}: the prefix`);
           // WP52a: a plate of B-roll names no figure and says that she does not appear (the sheet goes with every picture)

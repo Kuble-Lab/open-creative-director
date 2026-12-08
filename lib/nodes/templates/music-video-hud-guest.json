@@ -81,7 +81,7 @@
         "y": 60,
         "title": "Character sheet",
         "params": {
-          "model": "google/gemini-nano-banana-2.1",
+          "model": "google/gemini-nano-banana-3",
           "prompt": "",
           "aspect_ratio": "3:4",
           "count": 1
@@ -128,7 +128,7 @@
         "y": 620,
         "title": "Sung images",
         "params": {
-          "model": "google/gemini-nano-banana-2.1",
+          "model": "google/gemini-nano-banana-3",
           "prompt": "",
           "aspect_ratio": "16:9",
           "count": 1
@@ -142,7 +142,7 @@
         "y": 920,
         "title": "Story images",
         "params": {
-          "model": "google/gemini-nano-banana-2.1",
+          "model": "google/gemini-nano-banana-3",
           "prompt": "",
           "aspect_ratio": "16:9",
           "count": 1
@@ -156,7 +156,7 @@
         "y": 1220,
         "title": "Still images",
         "params": {
-          "model": "google/gemini-nano-banana-2.1",
+          "model": "google/gemini-nano-banana-3",
           "prompt": "",
           "aspect_ratio": "16:9",
           "count": 1
@@ -343,7 +343,7 @@
         "y": 60,
         "title": "Image model",
         "params": {
-          "model": "google/gemini-nano-banana-2.1"
+          "model": "google/gemini-nano-banana-3"
         }
       },
       {
@@ -376,7 +376,7 @@
         "y": -600,
         "title": "Guest character sheet",
         "params": {
-          "model": "google/gemini-nano-banana-2.1",
+          "model": "google/gemini-nano-banana-3",
           "prompt": "",
           "aspect_ratio": "3:4",
           "count": 1

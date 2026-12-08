@@ -1,6 +1,6 @@
 'use strict';
 
-// The template "Motion video with storyboard" (WP43): topic -> plan -> voice, one cheap storyboard picture per scene (Nano Banana 2.1)
+// The template "Motion video with storyboard" (WP43): topic -> plan -> voice, one cheap storyboard picture per scene (Nano Banana 3)
 // to approve, then the scenes drawn after the pictures with a contact sheet check, cut with voice, music and captions.
 //   - it loads and validates, the shape of the graph, the model, the groups, the three languages, the order, the gallery data
 //   - step 1 (only the node Storyboard): plan, branding, text template and pictures; no voice, no scene, no render
@@ -160,17 +160,17 @@ async function run(iso, eleven) {
   assert.equal(wires.length, 23);
   assert.equal(wires.some((wire) => /\.(image_prompts|sources)>/.test(wire)), false, 'no research and no stills of the planner');
   assert.deepEqual(nodeOf('n4').params, { model: '', topic: '', brief: '', length_seconds: 45, language: 'auto', audience: '', tone: 'factual', visual_mode: 'motion', format: 'landscape', max_still_share: 0.35, clips: false, presenter: 'off', verify: true, script: '', feedback: {}, narration_edits: {} });
-  assert.equal(nodeOf('n7').params.model, 'google/gemini-nano-banana-2.1');
+  assert.equal(nodeOf('n7').params.model, 'google/gemini-nano-banana-3');
   assert.equal(nodeOf('n7').params.aspect_ratio, '16:9');
   assert.equal(nodeOf('n7').params.count, 1);
   assert.deepEqual(nodeOf('n9').params, { model: '', format: 'landscape', quality: 'standard', vision_check: true, max_retries: 2, fallback: true, feedback: {} });
   assert.equal(nodeOf('n14').params.length, 45);
   assert.match(nodeOf('n6').params.template, /\{\{a\}\}/);
   assert.match(nodeOf('n6').params.template, /\{\{b\}\}/);
-  // Nano Banana 2.1 refused a frame of a real, named person twice with IMAGE_OTHER (live, 2026-10-07); with this line it drew
+  // Nano Banana 3 refused a frame of a real, named person twice with IMAGE_OTHER (live, 2026-10-07); with this line it drew
   // a neutral figure at once
   assert.ok(nodeOf('n6').params.template.includes('Never show a real, named person recognisably: draw people as simple neutral figures'), 'no likeness of real people');
-  assert.deepEqual(imageModels.allowedModels({ imageModel: 'openai/gpt-image-2', imageModels: iso.load('lib/config').DEFAULT_CONFIG.imageModels }).includes('google/gemini-nano-banana-2.1'), true, 'the model is on the default list of the server');
+  assert.deepEqual(imageModels.allowedModels({ imageModel: 'openai/gpt-image-2', imageModels: iso.load('lib/config').DEFAULT_CONFIG.imageModels }).includes('google/gemini-nano-banana-3'), true, 'the model is on the default list of the server');
   assert.deepEqual(template.graph.groups.map((group) => group.id), ['g1', 'g2']);
   assert.deepEqual(template.app.outputs.map((entry) => entry.label), ['Video', 'Storyboard', 'Script', 'Subtitles']);
   // the app view shows the Storyboard and the Script first and asks for the approval before the rest (SPEC §14): the outputs n8 and
@@ -189,7 +189,7 @@ async function run(iso, eleven) {
     assert.doesNotMatch(doc.app.description, /node view|Node-Ansicht|vista de nodos|at once|auf einmal|de una vez/, `${lang}: the description no longer sends the person to the node view`);
     assert.match(doc.app.description, { en: /the script and the storyboard first/, de: /zuerst Skript und Storyboard/, es: /Primero ves el guion y el storyboard/ }[lang], `${lang}: the description names the approval`);
     assert.match(doc.graph.notes[0].text, /▶/, `${lang}: the note names the play button`);
-    assert.match(doc.graph.notes[0].text, /Nano Banana 2\.1/, `${lang}: the note names the model`);
+    assert.match(doc.graph.notes[0].text, /Nano Banana 3/, `${lang}: the note names the model`);
     assert.equal(doc.graph.groups.length, 2);
     assert.ok(doc.graph.groups.every((group) => group.title.startsWith('1 · ') || group.title.startsWith('2 · ')), `${lang}: numbered groups`);
   }
@@ -312,7 +312,7 @@ async function run(iso, eleven) {
     store: flowStore,
     registry,
     events: bus,
-    getConfig: () => ({ imageModel: 'openai/gpt-image-2', imageModels: ['openai/gpt-image-2', 'google/gemini-nano-banana-2.1'], defaultBrain: 'vendor/default-brain', brainModels: ['vendor/default-brain'] }),
+    getConfig: () => ({ imageModel: 'openai/gpt-image-2', imageModels: ['openai/gpt-image-2', 'google/gemini-nano-banana-3'], defaultBrain: 'vendor/default-brain', brainModels: ['vendor/default-brain'] }),
     limits: { jobPollMs: 20 }
   });
   const resultOf = async (workflowId, nodeId) => (await flowStore.readResults(workflowId)).nodes[nodeId].history[0];
@@ -344,7 +344,7 @@ async function run(iso, eleven) {
   assert.equal(planResult.variants[0].briefs.items.length, SCENES);
   const storyboard = await resultOf(id, 'n8');
   assert.equal(storyboard.variants[0].result.items.length, SCENES, 'the result Storyboard holds every picture');
-  assert.ok(pictures.every((item) => item.ratio === '16:9' && item.model === 'google/gemini-nano-banana-2.1'));
+  assert.ok(pictures.every((item) => item.ratio === '16:9' && item.model === 'google/gemini-nano-banana-3'));
   for (let index = 0; index < SCENES; index += 1) {
     assert.match(pictures[index].prompt, /^Storyboard key frame for one scene/, 'the template wraps the brief');
     assert.ok(pictures[index].prompt.includes(`Title ${index + 1}`), `picture ${index + 1} is made from the brief of scene ${index + 1}`);
