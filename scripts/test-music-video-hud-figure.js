@@ -179,6 +179,8 @@ function asOnMain(doc) {
   for (const node of copy.graph.nodes) {
     if (node.type === 'music_video.hud_plan') delete node.params.official_images;
     if (node.type === 'llm.chat' && node.params.model === 'anthropic/claude-fable-5.2') node.params.model = 'anthropic/claude-opus-5.5';
+    // since 2026-12-08 the templates default to Nano Banana 3; a workflow saved from main still holds 2.1
+    if (node.params && node.params.model === 'google/gemini-nano-banana-3') node.params.model = 'google/gemini-nano-banana-2.1';
   }
   return copy;
 }
@@ -187,7 +189,7 @@ function asOnMain(doc) {
 const MAIN_KEYS = {
   'music-video-hud': { n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: '276e783e10b8', n5: 'c0b29418b9b4', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f', n30: '5ce93f92b639' },
   'music-video-hud-elevenlabs': { n25: '76709e1fddbc', n26: '6cb2be119d7a', n27: '5907cd2506dc', n28: '30ef9ad482a7', n1: 'ff4d36062319', n29: '1c207c481e68', n2: '51cdf920a9ce', n3: '451995b05356', n4: '7a7e099b114d', n5: 'c0b29418b9b4', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' },
-  'music-video-hud-suno': { n25: '76709e1fddbc', n26: '9dbf42c88fe3', n27: '1c41466d9452', n28: 'a937b88011fa', n29: 'ab86cda6bc72', n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: '7a7e099b114d', n5: 'c0b29418b9b4', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' }
+  'music-video-hud-suno': { n25: '76709e1fddbc', n26: '9dbf42c88fe3', n27: '1c41466d9452', n28: '96ff27583614', n29: 'ab86cda6bc72', n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: '7a7e099b114d', n5: 'c0b29418b9b4', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' }
 };
 
 // The keys of main at WP52a (8ace67b, after WP52b), computed with the code of main for the templates of main: WP52a (B-roll, the share, the plain plan) changes
@@ -195,7 +197,8 @@ const MAIN_KEYS = {
 const MAIN_KEYS_WP52 = {
   'music-video-hud': { n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: 'f25041112af2', n5: 'fdb75486c201', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f', n30: '5ce93f92b639' },
   'music-video-hud-elevenlabs': { n25: '76709e1fddbc', n26: '6cb2be119d7a', n27: '5907cd2506dc', n28: '30ef9ad482a7', n1: 'ff4d36062319', n29: '1c207c481e68', n2: '51cdf920a9ce', n3: '451995b05356', n4: 'b4047a69c97c', n5: 'fdb75486c201', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' },
-  'music-video-hud-suno': { n25: '76709e1fddbc', n26: '9dbf42c88fe3', n27: '1c41466d9452', n28: 'a937b88011fa', n29: 'ab86cda6bc72', n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: 'b4047a69c97c', n5: 'fdb75486c201', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' }
+  // music-video-hud-suno n28 re-pinned 2026-11-22 (here, in MAIN_KEYS and the Fable pack check): cab3ea7 (#124) changed its system prompt on purpose.
+  'music-video-hud-suno': { n25: '76709e1fddbc', n26: '9dbf42c88fe3', n27: '1c41466d9452', n28: '96ff27583614', n29: 'ab86cda6bc72', n1: 'c5d1c3176b52', n2: '17ec91e51dd2', n3: '27c8d79c9d73', n4: 'b4047a69c97c', n5: 'fdb75486c201', n6: 'f05407d2bb5a', n7: 'b8c73276e2ac', n8: 'e61721a997d2', n9: 'd9adb83fa971', n10: 'adc8e1de1f85', n11: 'db0f26a4e289', n12: '3a5865e06dea', n13: '383b029ac20a', n14: 'b2b0b8a00121', n15: '925c55ffd5fa', n16: '2e3975e1de33', n17: '97985cb3f79c', n18: '71461982f79f', n19: '24a2dd15e8bf', n20: 'feb9ad26f19a', n21: '54a1d6af1077', n22: '15e48c57ea37', n23: '13391326e00e', n24: '5746092ec90f' }
 };
 
 function testKeys() {
@@ -220,9 +223,9 @@ function testKeys() {
     assert.deepEqual(keysOf(asOnMain(doc)), MAIN_KEYS[id], `${id}: a workflow of main keeps its keys`);
     // a new workflow from the template of now: the planner (the switch) and the sheet (the images) are new, everything else would follow from their results
     const now = keysOf(doc);
-    // New template pins: four model-input fingerprints and the free selector; the saved planner key above is unchanged.
-    assert.deepEqual(Object.fromEntries(['n5', 'n9', 'n10', 'n11', 'n31'].map((key) => [key, now[key]])), { n5: 'b5521611aa23', n9: '3544fd6ab7a7', n10: '7b96c7a5bc3a', n11: '35aff85b6015', n31: '375af8ae4ee2' });
-    if (id === 'music-video-hud-suno') assert.equal(now.n28, '0a5672e6ed67', 'explicit Fable pack model');
+    // New template pins: four model-input fingerprints and the free selector; the saved planner key above is unchanged. Re-pinned 2026-12-08: Nano Banana 3 is the model now.
+    assert.deepEqual(Object.fromEntries(['n5', 'n9', 'n10', 'n11', 'n31'].map((key) => [key, now[key]])), { n5: '671061375ca4', n9: '347eb139832a', n10: 'aac7f42a7f16', n11: '8f15b49c09a7', n31: 'c1450b994d8f' });
+    if (id === 'music-video-hud-suno') assert.equal(now.n28, 'd6177b822ef7', 'explicit Fable pack model');
     selector.params.model = 'openai/gpt-image-2.6-sunburst';
     assert.equal(keysOf(doc).n4, now.n4, 'changing the image model preserves the approved plan key');
     const changed = Object.keys(now).filter((nodeId) => now[nodeId] !== MAIN_KEYS[id][nodeId]);
@@ -241,6 +244,8 @@ function testKeys() {
     doc.graph.nodes = doc.graph.nodes.filter((node) => !['input.image_model', 'input.influencer'].includes(node.type));
     doc.graph.edges = doc.graph.edges.filter((edge) => !['n31', 'n33'].includes(edge.from.node));
     for (const node of doc.graph.nodes) if (node.type === 'llm.chat' && node.params.model === 'anthropic/claude-fable-5.2') node.params.model = 'anthropic/claude-opus-5.5';
+    // saved workflows of that time hold Nano Banana 2.1 (the templates default to Nano Banana 3 since 2026-12-08)
+    for (const node of doc.graph.nodes) if (node.params && node.params.model === 'google/gemini-nano-banana-3') node.params.model = 'google/gemini-nano-banana-2.1';
     assert.deepEqual(keysOf(doc), MAIN_KEYS_WP52[id], `${id}: saved workflows without the selector keep their keys since WP52a`);
   }
   assert.equal(keyOf(saved), keyOf({ ...saved, broll_share: 0.35, allow_plain: false }));
