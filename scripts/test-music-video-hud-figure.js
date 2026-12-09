@@ -281,9 +281,9 @@ function testTemplates() {
     assert.match(doc.i18n.de.description, /offiziellen Bildern von Claudia/, `${id}: de`);
     assert.match(doc.i18n.es.description, /imágenes oficiales de Claudia/, `${id}: es`);
   }
-  // the board says what the sheet gets (estimate: the sheet with three references)
+  // Since 2026-12-09 the NB3 estimate includes a thinking surcharge; the sheet adds three references.
   const prices = hudNodes.hudPrices('anthropic/claude-opus-5.5', 3);
-  assert.ok(Math.abs(prices.sheet - 0.03652) < 1e-9);
+  assert.ok(Math.abs(prices.sheet - 0.06052) < 1e-9);
   assert.equal(hudNodes.hudPrices('anthropic/claude-opus-5.5', 0).sheet, undefined);
 }
 

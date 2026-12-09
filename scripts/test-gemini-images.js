@@ -270,7 +270,7 @@ async function testAnswers() {
   assert.equal(await costOf({ promptTokenCount: 2800, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }] }, PRO), 0.14, '(2800 x 2 + 1120 x 120) / 1e6');
   // no image tokens: the list price of lib/image-models.js, never 0
   assert.equal(await costOf(undefined), 0.034);
-  assert.equal(await costOf(undefined, NANO_3), 0.034);
+  assert.equal(await costOf(undefined, NANO_3), 0.058);
   assert.equal(await costOf({ promptTokenCount: 100, thoughtsTokenCount: 300, candidatesTokensDetails: [{ modality: 'TEXT', tokenCount: 40 }, { modality: 'IMAGE', tokenCount: 1120 }] }, NANO_3), 0.0363);
   assert.equal(await costOf(undefined, PRO), 0.134);
   assert.equal(await costOf({ promptTokenCount: 0, candidatesTokenCount: 0 }), 0.034);
@@ -572,6 +572,7 @@ function testNodes() {
 /* ---------- NB3 Interactions: all provider calls are doubles ---------- */
 
 async function testInteractions() {
+  const imageModels = require('../lib/image-models');
   setEnv('GEMINI_API_KEY', KEY);
   const base = { model: NANO_3, prompt: 'A kite', n: 1 };
   const reply = (...values) => json(200, { steps: [
@@ -656,6 +657,17 @@ async function testInteractions() {
   // the estimate of a decomposition counts the composite too
   assert.equal(gemini.estimateUsd({ size: '1K', layers: 4 }), 0.168);
   assert.equal(gemini.estimateUsd({ size: '1K', layers: true }), 0.2352);
+  assert.deepEqual(gemini.THINKING_USD, { minimal: 0.004, medium: 0.024, high: 0.048 });
+  assert.equal(gemini.estimateUsd(), 0.0576, 'default 1K includes medium thinking');
+  assert.equal(gemini.estimateUsd({ references: 1 }), 0.05844, 'the measured edit now exceeds a 0.04 USD approval');
+  for (const [thinking, surcharge] of Object.entries(gemini.THINKING_USD)) {
+    for (const size of gemini.IMAGE_SIZES) {
+      const expected = Math.round(((gemini.IMAGE_SIZE_USD[size] + surcharge) * 2 + 0.00084 * 2) * 1e6) / 1e6;
+      assert.equal(gemini.estimateUsd({ size, thinking, count: 2, references: 2 }), expected);
+      assert.equal(imageModels.estimateUsd(NANO_3, { size, thinking }), gemini.estimateUsd({ size, thinking }));
+    }
+    assert.equal(gemini.estimateUsd({ layers: 4, thinking, references: 1 }), 0.16884, 'no thinking surcharge for layers');
+  }
   assert.equal((await failure(ask(json(200, {}), { ...base, thinking_level: 'high' }))).code, 'GEMINI_IMAGE_NO_IMAGE');
   assert.equal((await failure(ask(json(200, { finish_reason: 'SAFETY' }), { ...base, layers: true }))).code, 'GEMINI_IMAGE_BLOCKED');
   for (const invalid of [{ image_size: '16K' }, { thinking_level: 'low' }, { layers: 2 }, { layers: 3.5 }, { background: 'opaque' }]) {
@@ -747,13 +759,22 @@ async function testAdvancedNodes() {
         assert.equal(body.response_format.background, 'transparent');
         assert.equal(body.generation_config.thinking_level, 'minimal');
         for (const size of gemini.IMAGE_SIZES) {
-          const cost = def.cost.estimate(paramsOf(def, { resolution: size, background: 'transparent', count: 2 }), {
-            config, inputs: { images: { type: 'list', of: 'image', items: [value] } }, connected: new Set(['images']),
-            workflow: { graph: { nodes: [{ id: 'old', type }] } }, results: { nodes: { old: { history: [{ createdAt: 'z', cost: { usd: 99, model: NANO_3 }, params: { resolution: '8K' }, variants: [{ image: value }] }] } } }
-          });
-          assert.equal(cost.usd, gemini.estimateUsd({ size, count: 2, references: 2 }));
-          assert.equal(imageModels.estimateUsd(NANO_3, { size }), gemini.IMAGE_SIZE_USD[size]);
+          for (const thinking of gemini.THINKING_LEVELS) {
+            const cost = def.cost.estimate(paramsOf(def, { resolution: size, thinking, background: 'transparent', count: 2 }), {
+              config, inputs: { images: { type: 'list', of: 'image', items: [value] } }, connected: new Set(['images']),
+              workflow: { graph: { nodes: [{ id: 'old', type }] } }, results: { nodes: { old: { history: [{ createdAt: 'z', cost: { usd: 99, model: NANO_3 }, params: { resolution: '8K' }, variants: [{ image: value }] }] } } }
+            });
+            assert.equal(cost.usd, gemini.estimateUsd({ size, thinking, count: 2, references: 2 }));
+          }
+          assert.equal(imageModels.estimateUsd(NANO_3, { size }), gemini.estimateUsd({ size }));
         }
+        await scoped(async () => {
+          patch(tools, 'executeTool', async (toolCtx) => {
+            assert.equal(toolCtx.imageEstimateUsd, gemini.estimateUsd({ size: '2K', thinking: 'high', references: type === 'image.edit' ? 1 : 0 }));
+            return { asset: seed };
+          });
+          await def.execute(ctx, inputs, paramsOf(def, { resolution: '2K', thinking: 'high' }));
+        });
       }
       // Tools discard stale NB3 controls for another effective model.
       await scoped(async () => {

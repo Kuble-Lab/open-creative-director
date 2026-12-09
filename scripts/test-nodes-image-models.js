@@ -142,7 +142,7 @@ async function testModelLibrary() {
 
   // prices: only where they are known, never 0
   assert.deepEqual(imageModels.referenceLimits(NANO_3), { min: 0, max: 14 });
-  assert.equal(imageModels.estimateUsd(NANO_3), 0.034);
+  assert.equal(imageModels.estimateUsd(NANO_3), 0.058);
   assert.equal(imageModels.referenceUsd(NANO_3), 0.00084);
   assert.equal(imageModels.displayName(NANO_3), 'Nano Banana 3');
   assert.equal(imageModels.isAllowed({ imageModel: GPT, imageModels: DEFAULT_CONFIG.imageModels }, NANO_3), true, 'on the default list');
@@ -596,6 +596,13 @@ async function main() {
       assert.match(issuesOf('image.generate', {}, { images: { connected: true, count: 5 } })[0].message, /at most 4 images/);
       // the estimate: each reference image adds its input tokens; the count is known once the node before has run, the most the input takes until then
       const estimateGenerate = (rawParams, context) => def('image.generate').cost.estimate(registry.normalizeParams(def('image.generate'), rawParams), context);
+      // Composer natural finish uses image.edit with no advanced controls (the legacy provider path).
+      const editDef = def('image.edit');
+      const nb3Edit = registry.normalizeParams(editDef, { model: NANO_3 });
+      assert.equal(require('../lib/gemini-images').needsGoogle({ model: NANO_3 }), false);
+      assert.deepEqual(editDef.cost.estimate(nb3Edit, { config: CONFIG }), { usd: 0.058 });
+      assert.deepEqual(editDef.cost.estimate({ ...nb3Edit, count: 2 }, { config: CONFIG }), { usd: 0.116 });
+
       assert.equal(imageModels.referenceUsd(NANO), 0.00112);
       assert.equal(imageModels.referenceUsd(NANO_21), 0.00084);
       assert.equal(imageModels.referenceUsd(GPT), null);
