@@ -230,6 +230,8 @@ const ROUTE_RULES = {
   'POST /api/workflows/:id/timeline/:nodeId/clips/:key/feedback': 'workflow',
   'GET /api/workflows/:id/composer/:nodeId/split-info': 'workflow',
   'POST /api/workflows/:id/composer/:nodeId/split': 'workflow',
+  'GET /api/workflows/:id/composer/:nodeId/text-info': 'workflow',
+  'POST /api/workflows/:id/composer/:nodeId/text-to-layers': 'workflow',
   'PATCH /api/workflows/:id': 'workflow',
   'DELETE /api/workflows/:id': 'workflow',
   'POST /api/workflows/:id/duplicate': 'workflow',
@@ -478,6 +480,8 @@ const PARTICIPANT_RULES = {
   'POST /api/workflows/:id/timeline/:nodeId/clips/:key/feedback': 'same', // plus the budget (402) for the prompt rewrite
   'GET /api/workflows/:id/composer/:nodeId/split-info': 'same',
   'POST /api/workflows/:id/composer/:nodeId/split': 'same', // plus the budget (402), maxUsd as approval and the role rules of image.layers
+  'GET /api/workflows/:id/composer/:nodeId/text-info': 'same',
+  'POST /api/workflows/:id/composer/:nodeId/text-to-layers': 'same', // plus the budget (402), maxUsd as approval and the role rules of image.edit
   'PATCH /api/workflows/:id': 'same',
   'DELETE /api/workflows/:id': 'same',
   'POST /api/workflows/:id/duplicate': 'same',

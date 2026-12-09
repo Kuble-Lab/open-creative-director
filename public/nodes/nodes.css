@@ -10183,7 +10183,8 @@ button.nv-scene-preview:focus-visible {
 .nv-compare-range { width: min(420px, 80vw); }
 
 /* ----- Composer: split into layers, blend naturally ----- */
-.nv-cmp-split { margin-top: 8px; width: 100%; justify-content: center; gap: 6px; }
+.nv-cmp-split { width: 100%; justify-content: center; gap: 6px; }
+.nv-cmp-split-row { display: grid; gap: 6px; margin-top: 8px; }
 .nv-cmp-blend { gap: 6px; }
 .nv-cmp-split-form { display: grid; gap: 10px; }
 .nv-cmp-split-form .nv-field { display: grid; gap: 4px; }
