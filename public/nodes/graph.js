@@ -2010,7 +2010,7 @@
     };
   }
 
-  // Conditional param visibility (registry showIf): { param, equals }, { param, in: [...] } (the param holds one of the values),
+  // Conditional param visibility (registry showIf): { param, equals }, { param, notEquals }, { param, in: [...] } (the param holds one of the values),
   // { param, empty } (empty true = the field holds no text),
   // { port, connected } or { ports: [...], connected } (connected false = none of the ports is connected, true = at
   // least one), and { all: [...] } when several of these must hold.
@@ -2024,6 +2024,7 @@
       if (ignoreParams) return true;
       const params = effectiveParams(def, node);
       if (showIf.empty !== undefined) return !String(params[showIf.param] ?? '').trim() === Boolean(showIf.empty);
+      if (showIf.notEquals !== undefined) return String(params[showIf.param]) !== String(showIf.notEquals);
       if (Array.isArray(showIf.in)) return showIf.in.some((value) => String(params[showIf.param]) === String(value));
       return String(params[showIf.param]) === String(showIf.equals);
     }

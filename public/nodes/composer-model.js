@@ -691,7 +691,17 @@
     '"gradient" (shapes and texts) replaces fill or color when set: {"type":"linear|radial","angle":degrees like CSS (90 = left to right, 180 = top to bottom; linear only),' +
     '"stops":[{"at":0..100,"color":"#rrggbb or #rrggbbaa (aa = opacity, 00 = transparent)"}, ...] (2 to 6 stops)}; null = the plain fill or color.';
 
+  // Percent-based boxes match the whole stage at any canvas resolution. Appended order is z-order.
+  function fullStageImageLayers(existing, images) {
+    const layers = existing.slice();
+    for (const [input, entry] of images.entries()) {
+      layers.push(newLayer('image', layers, { input, name: entry?.label || '', x: 0, y: 0, w: 100, h: 100, fit: 'fill' }));
+    }
+    return layers;
+  }
+
   return {
+    fullStageImageLayers,
     FORMATS,
     FORMAT_OPTIONS,
     SHORT_EDGES,

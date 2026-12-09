@@ -163,7 +163,9 @@ async function run(iso, eleven) {
     for (const node of template.graph.nodes) {
       const def = real.get(node.type);
       const params = JSON.parse(JSON.stringify(node.params));
-      assert.deepEqual(real.normalizeParams(def, params), params, `${id}.${node.id} (${node.type}): the params are those of the node`);
+      // The Nano Banana 3 controls are cache-omitted and stay absent from saved templates; normalization supplies their defaults.
+      const expected = ['image.generate', 'image.edit'].includes(node.type) ? { aspect_ratio_nb3: '', resolution: '1K', thinking: 'medium', background: 'normal', ...params } : params;
+      assert.deepEqual(real.normalizeParams(def, params), expected, `${id}.${node.id} (${node.type}): the params are those of the node`);
     }
     // the planner ships empty (phase one), GPT-6 Astra by decision of the account, the model of the scenes too
     const plan = template.graph.nodes.find((node) => node.type === 'explainer.plan');

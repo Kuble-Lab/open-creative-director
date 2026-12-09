@@ -993,7 +993,16 @@
         ui.menu(
           rect.left,
           rect.bottom + 4,
-          sources.images.map((entry, index) => ({ label: `${index + 1} · ${entry.label || T('nodes.composer.image')}`, onClick: () => addImage(index) }))
+          [
+            { label: T('nodes.composer.allLayers'), onClick: () => {
+              change(() => {
+                doc.layers = model.fullStageImageLayers(doc.layers, sources.images);
+                selected = doc.layers[doc.layers.length - 1]?.id || null;
+              });
+              paintProps(true);
+            } },
+            ...sources.images.map((entry, index) => ({ label: `${index + 1} · ${entry.label || T('nodes.composer.image')}`, onClick: () => addImage(index) }))
+          ]
         );
       });
       const textBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm' }, icon('text', 14), el('span', { text: T('nodes.composer.addText') }));

@@ -357,7 +357,7 @@ async function main() {
         const model = node.params.find((param) => param.id === 'model');
         assert.equal(model.kind, 'select');
         assert.equal(model.default, '', 'no choice by default: the model of the configuration');
-        assert.deepEqual(node.params.map((param) => param.id), ['model', 'prompt', 'aspect_ratio', 'count']);
+        assert.deepEqual(node.params.map((param) => param.id), ['model', 'prompt', 'aspect_ratio', 'aspect_ratio_nb3', 'resolution', 'thinking', 'background', 'count']);
         assert.equal(node.cost.history, false, 'the price is read per model, not from the last node of the type');
         assert.equal(typeof node.cost.estimate, 'function');
         assert.equal(typeof node.prepare, 'function');
@@ -856,7 +856,7 @@ async function main() {
         const res = { json: resolve, status() { return this; } };
         Promise.resolve(registryHandler({ params: {}, query: {}, headers: {} }, res)).catch(reject);
       });
-      assert.deepEqual(served.nodeTypes.find((item) => item.type === 'image.edit').params.map((param) => param.id), ['model', 'prompt', 'aspect_ratio', 'count']);
+      assert.deepEqual(served.nodeTypes.find((item) => item.type === 'image.edit').params.map((param) => param.id), ['model', 'prompt', 'aspect_ratio', 'aspect_ratio_nb3', 'resolution', 'thinking', 'background', 'count']);
     }
 
     /* ----- the page: the lists, the default entry, prices, limits of the chosen model ----- */

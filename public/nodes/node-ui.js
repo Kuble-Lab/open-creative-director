@@ -43,6 +43,7 @@
   // The reasons the server gives for a node that cannot be used, in the interface language. Unknown reasons are
   // shown as they come.
   const AVAILABILITY_REASONS = Object.freeze({
+    'Nano Banana 3 mit Auflösung, Denkstufe, transparentem Hintergrund oder Ebenen läuft nur direkt bei Google: GEMINI_API_KEY unter Einstellungen hinterlegen.': 'nodes.reason.nb3Google',
     'OPENROUTER_API_KEY is not set': 'nodes.reason.openrouter',
     'OPENROUTER_API_KEY is not set and ChatGPT is not connected': 'nodes.reason.llm',
     'Magnific is not connected': 'nodes.reason.magnific',

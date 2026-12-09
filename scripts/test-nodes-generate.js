@@ -307,7 +307,7 @@ async function main() {
       resetMocks();
       const expected = [
         'llm.chat', 'llm.prompt_enhancer', 'llm.image_describer', 'llm.video_describer', 'llm.motion_html',
-        'image.generate', 'image.edit', 'image.relight', 'image.higgsfield',
+        'image.generate', 'image.edit', 'image.layers', 'image.relight', 'image.higgsfield',
         'video.seedance', 'video.generate', 'video.higgsfield', 'video.motion_graphics', 'video.concat', 'audio.tts', 'audio.music', 'audio.music_plan',
         'hf.remove_background', 'hf.upscale_image', 'hf.upscale_video', 'hf.outpaint_image', 'hf.reframe_video',
         'hf.dubbing', 'hf.voice_change', 'hf.motion_control', 'hf.speech'

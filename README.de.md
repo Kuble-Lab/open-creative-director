@@ -81,6 +81,8 @@ Das ist alles. Der Rest ist optional und degradiert sauber.
 | `AUTH_WHOAMI_URL` + `ADMIN_EMAILS` | Optional | Benutzerverwaltung hinter eigenem Login: private Chats/Workflows, Teilen, Admins, Team-Liste (`SUPERADMIN_EMAILS`, `AUTH_LOGOUT_URL` optional) | Nur fürs Team-Hosting — lokal läuft die App offen. Siehe [Benutzerverwaltung](#benutzerverwaltung-optional) |
 | `GTS_API_TOKEN` + `GTS_BASE_URL` | Optional | Wissensdatenbank-Dokumente als Chat-Kontext | Jeder kompatible GTS-Endpunkt; der Beispiel-Default zeigt auf `gts.kuble.com` |
 
+Nano Banana 3 bietet in den Bild-Nodes Auflösung 1K/2K/4K/8K, Denkstufe, 14 Seitenverhältnisse und transparente PNG-Ausgabe. Neue Optionen nutzen ausschliesslich Google Interactions mit `GEMINI_API_KEY` (kein OpenRouter-Fallback); Standardwerte behalten die bisherige generateContent-Route bei. Preise pro Bild: 0.0336 / 0.0504 / 0.113 / 0.3402 USD, plus ca. 0.00084 USD je Referenz. `image.layers` zerlegt ein Bild in 3–6 vollflächige PNG-Ebenen (deckender Hintergrund zuerst). Den Ausgang `image[]` mit den Composer-Bildern verbinden und **Alle als Ebenen (ganze Bühne)** wählen; ein Rückgängig-Schritt entfernt den ganzen Stapel.
+
 Keys lassen sich auch zur Laufzeit in den **Menü → Einstellungen** eintragen (serverseitig in `data/settings.json`, chmod 600, nie im Repo) — sie übersteuern die `.env` ohne Neustart.
 
 ### Website-Host (optional)

@@ -81,6 +81,8 @@ Open [OpenCreator.xcodeproj](ios/OpenCreator.xcodeproj) in Xcode 16 or newer and
 | `AUTH_WHOAMI_URL` + `ADMIN_EMAILS` | Optional | User management behind your own login: private chats/workflows, sharing, admins, team list (`SUPERADMIN_EMAILS`, `AUTH_LOGOUT_URL` optional) | Only for team hosting — locally the app runs open. See [User management](#user-management-optional) |
 | `GTS_API_TOKEN` + `GTS_BASE_URL` | Optional | Attach knowledge-base documents as chat context | Any compatible GTS endpoint; the example default points to `gts.kuble.com` |
 
+Nano Banana 3 in the image nodes adds 1K/2K/4K/8K resolution, thinking level, 14 aspect ratios and transparent PNG output. Advanced options use Google Interactions with `GEMINI_API_KEY` only (no OpenRouter fallback); defaults preserve the existing generateContent route. Output prices: 0.0336 / 0.0504 / 0.113 / 0.3402 USD, plus about 0.00084 USD per reference. `image.layers` splits one image into 3–6 full-size PNG layers (opaque background first). Connect its `image[]` output to Composer images and choose **All as layers (full stage)** to stack them in one undo step.
+
 Keys can also be entered at runtime in **Menu → Settings** (stored server-side in `data/settings.json`, chmod 600, never in the repo) — they override `.env` without a restart.
 
 ### Website host (optional)

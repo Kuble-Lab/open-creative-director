@@ -567,6 +567,235 @@ function testNodes() {
   }
 }
 
+/* ---------- NB3 Interactions: all provider calls are doubles ---------- */
+
+async function testInteractions() {
+  setEnv('GEMINI_API_KEY', KEY);
+  const base = { model: NANO_3, prompt: 'A kite', n: 1 };
+  const reply = (...values) => json(200, { steps: [
+    { type: 'user_input', content: [{ type: 'image', data: 'ignored' }] },
+    ...values.map((data) => ({ type: 'model_output', content: [{ type: 'text', text: 'layer' }, { type: 'image', data, mime_type: 'image/png' }] }))
+  ], usage: { deliberately_undocumented: true } });
+  await scoped(async () => {
+    const symbol = Symbol.for('undici.globalDispatcher.1');
+    let options;
+    class DispatcherDouble {
+      constructor(value) { options = value; }
+      dispatch() {}
+    }
+    patch(global, symbol, new DispatcherDouble());
+    await ask(reply(PNG_B64), { ...base, image_size: '4K' });
+    assert.deepEqual(options, { headersTimeout: 660000, bodyTimeout: 660000 });
+    assert.ok(google.calls[0].dispatcher instanceof DispatcherDouble);
+  });
+  for (const size of gemini.IMAGE_SIZES) {
+    const result = await ask(reply(PNG_B64), { ...base, image_size: size, thinking_level: 'high', aspect_ratio: '1:8' });
+    const call = google.calls[0];
+    assert.equal(call.url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(call.headers['Api-Revision'], '2026-05-20');
+    assert.equal(call.headers['x-goog-api-key'], KEY);
+    assert.deepEqual(bodyOf(call), { model: 'gemini-nano-banana-3', input: [{ type: 'text', text: 'A kite' }],
+      response_format: { type: 'image', image_size: size, aspect_ratio: '1:8' }, generation_config: { thinking_level: 'high' } });
+    assert.equal(result.usage.cost, gemini.IMAGE_SIZE_USD[size]);
+    assert.ok(result.usage.cost > 0);
+  }
+  for (const defaults of [{}, { image_size: '1K' }, { thinking_level: 'medium' }, { image_size: '1K', thinking_level: 'medium' }]) {
+    await ask(image(), { ...base, ...defaults });
+    assert.equal(gemini.needsGoogle({ ...base, ...defaults }), false);
+    assert.equal(google.calls[0].url, endpoint('gemini-nano-banana-3'));
+    assert.deepEqual(bodyOf(google.calls[0]), { contents: [{ parts: [{ text: 'A kite' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K' } } });
+  }
+  let result = await ask(reply(PNG_B64, OTHER_B64, PNG_B64), { ...base, layers: 3, background: 'transparent', image_size: '4K',
+    input_references: [{ type: 'image_url', image_url: { url: REF_URL } }] });
+  let body = bodyOf(google.calls[0]);
+  assert.match(body.input[0].text, /Decompose this image into 3 separate full-size layers/);
+  assert.match(body.input[0].text, /layer 0 the opaque background/);
+  assert.deepEqual(body.input[1], { type: 'image', mime_type: 'image/png', data: PNG_B64 });
+  assert.equal(body.response_format.mime_type, 'image/png');
+  assert.equal(Object.hasOwn(body.response_format, 'background'), false);
+  assert.deepEqual(body.generation_config, { thinking_level: 'high' });
+  assert.deepEqual(result.data.map((item) => item.b64_json), [PNG_B64, OTHER_B64, PNG_B64]);
+  assert.equal(result.usage.cost, 0.33984);
+  await ask(reply(PNG_B64), { ...base, layers: true });
+  assert.match(bodyOf(google.calls[0]).input[0].text, /3 to 6 separate/);
+  await ask(reply(PNG_B64), { ...base, background: 'transparent', thinking_level: 'minimal' });
+  body = bodyOf(google.calls[0]);
+  assert.equal(body.response_format.background, 'transparent');
+  assert.equal(body.response_format.mime_type, 'image/png');
+  assert.equal(body.generation_config.thinking_level, 'minimal');
+  result = await ask(json(200, { output_image: { data: PNG_B64, mime_type: 'image/png' } }), { ...base, image_size: '8K' });
+  assert.equal(result.data[0].b64_json, PNG_B64);
+  assert.equal(result.usage.cost, 0.3402);
+  assert.equal((await ask(json(200, { output_image: { uri: REF_URL } }), { ...base, image_size: '2K' })).data[0].b64_json, PNG_B64);
+  const together = json(200, { steps: [{ type: 'model_output', content: [
+    { type: 'image', data: PNG_B64 }, { type: 'image', data: OTHER_B64 }
+  ] }], output_image: { data: 'must not duplicate' } });
+  assert.deepEqual((await ask(together, { ...base, layers: true })).data.map((item) => item.b64_json), [PNG_B64, OTHER_B64]);
+  assert.equal((await failure(ask(json(200, {}), { ...base, thinking_level: 'high' }))).code, 'GEMINI_IMAGE_NO_IMAGE');
+  assert.equal((await failure(ask(json(200, { finish_reason: 'SAFETY' }), { ...base, layers: true }))).code, 'GEMINI_IMAGE_BLOCKED');
+  for (const invalid of [{ image_size: '16K' }, { thinking_level: 'low' }, { layers: 2 }, { layers: 3.5 }, { background: 'opaque' }]) {
+    const err = await failure(ask(reply(PNG_B64), { ...base, ...invalid }));
+    assert.equal(err.code, 'GEMINI_IMAGE_UNSUPPORTED');
+    assert.equal(err.fallback, false);
+    assert.equal(google.calls.length, 0);
+  }
+  const advanced = { ...base, image_size: '4K' };
+  await scoped(async () => {
+    installOpenRouter();
+    for (const answer of [apiError(429, 'busy', 'RESOURCE_EXHAUSTED'), apiError(503, KEY, 'UNAVAILABLE'), new Response('not JSON')]) {
+      reset(answer);
+      const err = await failure(tools.createImage(advanced));
+      assert.equal(err.fallback, false);
+      assert.equal(openrouter.calls.length, 0, 'advanced controls must never reach OpenRouter');
+      assert.ok(!err.message.includes(KEY));
+    }
+    setEnv('GEMINI_API_KEY', undefined);
+    reset();
+    const err = await failure(tools.createImage(advanced));
+    assert.equal(err.code, 'GEMINI_IMAGE_KEY_REQUIRED');
+    assert.equal(err.fallback, false);
+    assert.match(err.message, /GEMINI_API_KEY/);
+    assert.equal(openrouter.calls.length, 0);
+    assert.equal(google.calls.length, 0);
+  });
+  // Observe the actual timer duration, without waiting ten minutes or making a real request.
+  await scoped(async () => {
+    const durations = [];
+    const timer = global.setTimeout;
+    patch(global, 'setTimeout', (fn, ms, ...args) => { durations.push(ms); return timer(fn, ms, ...args); });
+    for (const extra of [{ image_size: '4K' }, { image_size: '8K' }, { layers: true }]) {
+      await ask(reply(PNG_B64), { ...base, ...extra });
+      assert.equal(durations.pop(), 600000);
+    }
+    assert.equal(gemini.INTERACTIONS_TIMEOUT_MS, 600000);
+  });
+  const err = await failure(ask(hang, advanced, { timeoutMs: 5 }));
+  assert.equal(err.code, 'GEMINI_IMAGE_TIMEOUT');
+  assert.equal(err.fallback, false);
+}
+
+async function testAdvancedNodes() {
+  const graph = require('../public/nodes/graph');
+  const engine = require('../lib/nodes/engine');
+  const assets = require('../lib/nodes/assets');
+  const imageModels = require('../lib/image-models');
+  const imageTools = require('../lib/tools/images-assets');
+  const registry = createRegistry();
+  generate.registerAll(registry);
+  const sessionId = (await store.createSession({ title: 'NB3 offline nodes' })).id;
+  const config = { imageModel: NANO_3, imageModels: [NANO_3, GPT] };
+  const ctx = { sessionId, config, log() {}, withLocalSlot: (fn) => fn(), toolCtx: { nodeView: true, sessionId, config, emit() {} } };
+  const paramsOf = (def, extra = {}) => registry.normalizeParams(def, { model: NANO_3, ...extra });
+  const reply = () => json(200, { steps: [{ type: 'model_output', content: [PNG_B64, OTHER_B64, PNG_B64].map((data) => ({ type: 'image', data, mime_type: 'image/png' })) }] });
+  try {
+    await scoped(async () => {
+      patch(costs, 'recordCost', async (entry) => entry);
+      setEnv('GEMINI_API_KEY', KEY);
+      const seed = await store.saveAsset(sessionId, { kind: 'image', buffer: PNG, ext: '.png' });
+      const value = await assets.valueFromAsset(sessionId, seed.id);
+      for (const type of ['image.generate', 'image.edit']) {
+        const def = registry.get(type);
+        const params = paramsOf(def);
+        for (const id of ['resolution', 'thinking', 'background', 'aspect_ratio_nb3']) {
+          const param = def.params.find((item) => item.id === id);
+          assert.deepEqual(param.showIf, { param: 'model', equals: NANO_3 });
+          assert.equal(param.cacheOmitDefault, true);
+          assert.equal(graph.isVisible(param.showIf, { params: { model: NANO_3 } }, def), true);
+          assert.equal(graph.isVisible(param.showIf, { params: { model: GPT } }, def), false);
+        }
+        const legacyRatio = def.params.find((item) => item.id === 'aspect_ratio');
+        for (const model of ['', GPT, NANO_3]) assert.equal(graph.isVisible(legacyRatio.showIf, { params: { model } }, def), model !== NANO_3);
+        const old = { ...def, params: def.params.filter((item) => !['resolution', 'thinking', 'background', 'aspect_ratio_nb3'].includes(item.id)) };
+        const oldParams = Object.fromEntries(Object.entries(params).filter(([id]) => old.params.some((p) => p.id === id)));
+        assert.equal(engine.computeCacheKey(def, params, {}), engine.computeCacheKey(old, oldParams, {}), 'defaults preserve the legacy fingerprint');
+        assert.notEqual(engine.computeCacheKey(def, params, {}), engine.computeCacheKey(def, { ...params, resolution: '2K' }, {}));
+        const inputs = { prompt: { type: 'text', value: 'A kite' }, ...(type === 'image.edit' ? { images: value } : {}) };
+        reset(image());
+        await def.execute(ctx, inputs, paramsOf(def, { aspect_ratio: '3:4' }));
+        assert.equal(google.calls[0].url, endpoint('gemini-nano-banana-3'));
+        assert.equal(bodyOf(google.calls[0]).generationConfig.imageConfig.aspectRatio, '3:4');
+        reset(reply());
+        await def.execute(ctx, inputs, paramsOf(def, { resolution: '8K', thinking: 'minimal', background: 'transparent', aspect_ratio_nb3: '8:1' }));
+        const body = bodyOf(google.calls[0]);
+        assert.equal(body.response_format.image_size, '8K');
+        assert.equal(body.response_format.aspect_ratio, '8:1');
+        assert.equal(body.response_format.background, 'transparent');
+        assert.equal(body.generation_config.thinking_level, 'minimal');
+        for (const size of gemini.IMAGE_SIZES) {
+          const cost = def.cost.estimate(paramsOf(def, { resolution: size, background: 'transparent', count: 2 }), {
+            config, inputs: { images: { type: 'list', of: 'image', items: [value] } }, connected: new Set(['images']),
+            workflow: { graph: { nodes: [{ id: 'old', type }] } }, results: { nodes: { old: { history: [{ createdAt: 'z', cost: { usd: 99, model: NANO_3 }, params: { resolution: '8K' }, variants: [{ image: value }] }] } } }
+          });
+          assert.equal(cost.usd, gemini.estimateUsd({ size, count: 2, references: 2 }));
+          assert.equal(imageModels.estimateUsd(NANO_3, { size }), gemini.IMAGE_SIZE_USD[size]);
+        }
+      }
+      // Tools discard stale NB3 controls for another effective model.
+      await scoped(async () => {
+        installOpenRouter();
+        reset();
+        await tools.executeTool({ ...ctx.toolCtx, config: { imageModel: GPT } }, 'generate_image', { prompt: 'x', image_size: '8K', thinking_level: 'high', background: 'transparent' });
+        assert.deepEqual(openrouter.calls[0], { model: GPT, prompt: 'x', n: 1 });
+      });
+      // The safety fallback sees no NB3-only arguments, even at the tool boundary.
+      await scoped(async () => {
+        const calls = [];
+        patch(tools, 'executeTool', async (toolCtx, _name, args) => {
+          calls.push({ model: toolCtx.config.imageModel, args });
+          if (calls.length < 4) throw Object.assign(new Error('IMAGE_SAFETY'), { safetyBlocked: true });
+          return { asset: { ...seed, model: toolCtx.config.imageModel, cost: 0.04 } };
+        });
+        const def = registry.get('image.generate');
+        await def.execute(ctx, { prompt: { type: 'text', value: 'A kite' } }, paramsOf(def, { resolution: '4K', thinking: 'high', background: 'transparent' }));
+        assert.equal(calls[3].model, 'openai/gpt-image-2.5-flare');
+        for (const name of ['image_size', 'thinking_level', 'background']) assert.equal(Object.hasOwn(calls[3].args, name), false);
+      });
+      const layers = registry.get('image.layers');
+      assert.equal(layers.available(), true);
+      assert.equal(layers.outputs[0].type, 'image[]');
+      assert.equal(layers.cost.estimate({ layers: 'auto', resolution: '4K' }).usd, 0.67884);
+      const journal = [];
+      patch(costs, 'recordCost', async (entry) => { journal.push(entry); return entry; });
+      reset(reply());
+      const result = await layers.execute(ctx, { image: value }, { layers: '3', resolution: '2K', prompt: 'Text as a separate layer' });
+      const list = result.variants[0].layers;
+      assert.equal(list.type, 'list');
+      assert.equal(list.of, 'image');
+      assert.equal(list.items.length, 3);
+      assert.equal(result.cost.usd, 0.15204);
+      assert.equal(journal.reduce((sum, entry) => sum + entry.cost, 0), 0.15204);
+      const ledger = await store.readLedger(sessionId);
+      const files = list.items.map((item) => ledger.find((entry) => entry.id === item.assetId));
+      assert.deepEqual(files.map((entry) => path.extname(entry.file)), ['.png', '.png', '.png']);
+      for (const [index, entry] of files.entries()) assert.equal((await fsp.readFile(path.join(PATHS.assetsDir, sessionId, entry.file))).toString('base64'), [PNG_B64, OTHER_B64, PNG_B64][index]);
+      // A restricted caller reserves the conservative auto price and releases it on failure.
+      await scoped(async () => {
+        const access = require('../lib/access');
+        const budget = require('../lib/budget');
+        let released = 0;
+        let reservation;
+        patch(access, 'isRestricted', () => true);
+        patch(budget, 'begin', async (_viewer, options) => {
+          reservation = options;
+          return { applies: true, release() { released += 1; } };
+        });
+        reset(apiError(503, 'busy', 'UNAVAILABLE'));
+        assert.equal((await failure(imageTools.runSplitLayers(ctx.toolCtx, { reference_asset_ids: [seed.id], image_size: '8K', layers: true }))).fallback, false);
+        assert.equal(reservation.estimateUsd, 2.04204);
+        assert.equal(released, 1);
+        patch(budget, 'begin', async () => { throw new Error('budget exhausted'); });
+        reset();
+        assert.match((await failure(imageTools.runSplitLayers(ctx.toolCtx, { reference_asset_ids: [seed.id], layers: true }))).message, /budget exhausted/);
+        assert.equal(google.calls.length, 0, 'budget denial happens before submitting a paid request');
+      });
+      setEnv('GEMINI_API_KEY', undefined);
+      assert.match(layers.available(), /GEMINI_API_KEY/);
+      assert.equal((await failure(layers.execute(ctx, { image: value }, { layers: 'auto' }))).code, 'GEMINI_IMAGE_KEY_REQUIRED');
+      assert.equal((await failure(imageTools.runSplitLayers(ctx.toolCtx, { reference_asset_ids: [seed.id] }))).code, 'GEMINI_IMAGE_KEY_REQUIRED');
+    });
+  } finally { await store.deleteSession(sessionId).catch(() => {}); }
+}
+
 /* ---------- texts, the settings page, the documents ---------- */
 
 function loadTexts(lang) {
@@ -674,6 +903,8 @@ async function main() {
     await testAnswers();
     await testBlocksAndErrors();
     await testTransport();
+    await testInteractions();
+    await testAdvancedNodes();
     await testRouter();
     await testTools();
     await scoped(async () => testNodes());
