@@ -129,6 +129,10 @@ async function main() {
   assert.equal(grants.at(-1).options.label, 'image.edit');
   assert.equal(grants.at(-1).options.estimateUsd, realGemini.estimateUsd({ size: '1K', references: 1 }));
   assert.equal(grants.at(-1).grant.released, 1);
+  await tools.runRemoveText(ctx, { reference_asset_ids: ['source'], image_size: '1K', background: 'transparent' });
+  assert.equal(calls.at(-1).background, 'transparent', 'a transparent layer keeps its transparency');
+  assert.match(calls.at(-1).prompt, /^Remove all text[\s\S]*Keep the transparent background transparent/);
+  assert.equal(saved.at(-1).prompt, calls.at(-1).prompt);
   await assert.rejects(tools.runRemoveText(ctx, { reference_asset_ids: [] }), /Exactly one image/);
   assert.equal(grants.at(-1).grant.released, 1);
   console.log('test-images-split-layers.js: ok');

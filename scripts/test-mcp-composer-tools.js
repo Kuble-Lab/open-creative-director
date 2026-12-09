@@ -45,7 +45,7 @@ async function main() {
 
   // tools with a fake service
   const calls = [];
-  const node = { id: 'c1', type: 'image.composer', title: 'Post', params: { ...base, assets: [{ assetId: 'a', url: '/assets/s/a.png' }] } };
+  const node = { id: 'c1', type: 'image.composer', title: 'Post', params: { ...base, assets: [{ assetId: 'a', url: '/assets/s/a.png' }, { sessionId: 's', assetId: 'b', file: 'b.png', url: '/assets/s/b.png' }] } };
   const service = {
     composerView: async (viewer, id, nodeId) => { calls.push(['view', id, nodeId]); return { workflowId: id, rev: 7, node, images: [{ assetId: 'x', label: 'Foto' }, null], texts: ['t1'] }; },
     editWorkflow: async (viewer, id, request) => { calls.push(['edit', id, request]); return { workflowId: id, rev: 8, notes: [] }; },
@@ -61,14 +61,19 @@ async function main() {
     },
     composerNaturalFinish: async (viewer, id, request) => { calls.push(['blend', id, request]); return { workflowId: id, editNodeId: 'blend', created: true, rev: 10 }; }
   };
-  const tools = Object.fromEntries(createComposerTools({ service }).map((tool) => [tool.name, tool]));
+  const signedFiles = [];
+  const fileLinks = { sign: (ref) => { signedFiles.push(ref); return { token: `tok-${ref.file}`, expiresAt: '2026-12-10T00:00:00.000Z' }; } };
+  const tools = Object.fromEntries(createComposerTools({ service, fileLinks }).map((tool) => [tool.name, tool]));
   const context = { viewer: { email: 'a@b.c' }, publicBase: 'https://app.test' };
   const view = await tools.get_composer.handler({ workflow_id: 'w1', node_id: 'c1' }, context);
   assert.equal(view.rev, 7);
   assert.equal(view.layers.length, 2);
   assert.equal(view.layers[1].input, undefined, 'text layers carry no image fields');
   assert.deepEqual(view.input_images, [{ input: 0, ready: true, label: 'Foto' }, { input: 1, ready: false }]);
-  assert.equal(view.stored_files, 1);
+  assert.equal(view.stored_files, 2);
+  assert.deepEqual(view.stored[0], { asset: 0, available: false }, 'an entry without file has no link');
+  assert.deepEqual(view.stored[1], { asset: 1, url: 'https://app.test/mcp/files/tok-b.png', expires_at: '2026-12-10T00:00:00.000Z' });
+  assert.deepEqual(signedFiles, [{ sessionId: 's', file: 'b.png' }]);
   assert.equal(view.canvas.width_px > 0, true);
   assert.match(view.url, /#w=w1/);
 
