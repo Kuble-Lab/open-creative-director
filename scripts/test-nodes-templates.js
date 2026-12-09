@@ -435,7 +435,7 @@ async function main() {
       // every param of every node is one of the node with a valid value (nothing is dropped by the import)
       for (const node of hudDoc.graph.nodes) {
         // Cache-omitted controls and text slots stay absent from saved templates; normalization supplies their exact defaults.
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : ['image.generate', 'image.edit'].includes(node.type) ? { aspect_ratio_nb3: '', resolution: '1K', thinking: 'medium', background: 'normal', ...node.params } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // Nano Banana 3 is set on the node of the character sheet and on every node of the pictures (the choice of the owner, not the default of the
@@ -516,7 +516,7 @@ async function main() {
       const elevenDoc = byId['music-video-hud-elevenlabs'];
       const elevenNode = (id) => elevenDoc.graph.nodes.find((node) => node.id === id);
       for (const node of elevenDoc.graph.nodes) {
-        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : node.params;
+        const expected = node.type === 'music_video.hud_render' ? { ...node.params, mode: node.params.mode || 'music', slot_show: '', slot_channel: '', slot_lead: '', slot_guest: '', slot_headlines: '', chorus_words: 'off', led_screen: 'off', led_size: 5, led_strength: 0.75 } : node.type === 'music_video.hud_plan' ? { ...node.params, guest: '', duet_scenes: node.params.duet_scenes || 'off' } : ['image.generate', 'image.edit'].includes(node.type) ? { aspect_ratio_nb3: '', resolution: '1K', thinking: 'medium', background: 'normal', ...node.params } : node.params;
         assert.deepEqual(nodeRegistry.normalizeParams(nodeRegistry.get(node.type), node.params), expected, `${node.id} (${node.type}): every param is one of the node, with a valid value`);
       }
       // the chain from the analysis to the film is the one of the first template, node by node (only the place on the canvas differs)

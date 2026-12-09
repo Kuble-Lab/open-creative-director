@@ -23,6 +23,22 @@ const { createEditService } = require('../lib/nodes/edit-service');
 const execFileAsync = promisify(execFile);
 
 function testModel() {
+  const existing = [model.newLayer('shape', [])];
+  const stacked = model.fullStageImageLayers(existing, [{ label: 'background' }, { label: 'text' }, { label: 'subject' }]);
+  assert.equal(existing.length, 1, 'the helper does not mutate the previous undo snapshot');
+  assert.deepEqual(stacked.slice(1).map(({ input, x, y, w, h, fit, name }) => ({ input, x, y, w, h, fit, name })),
+    ['background', 'text', 'subject'].map((name, input) => ({ input, x: 0, y: 0, w: 100, h: 100, fit: 'fill', name })));
+  assert.equal(new Set(stacked.map((layer) => layer.id)).size, 4);
+  // The real Composer input collector flattens image[] without reordering list entries.
+  const run = require('../public/nodes/run');
+  const images = [0, 1, 2].map((n) => ({ type: 'image', url: `/layer-${n}.png` }));
+  const state = { graph: { nodes: [{ id: 'split', type: 'image.layers', title: 'Split' }, { id: 'cmp', type: 'image.composer' }],
+    edges: [{ from: { node: 'split', port: 'layers' }, to: { node: 'cmp', port: 'images' } }] },
+    results: { nodes: { split: { selected: { entry: 'h', variant: 0 }, history: [{ id: 'h', variants: [{ layers: { type: 'list', of: 'image', items: images } }] }] } } } };
+  const controller = run.createController({ OCD: { ui: {}, editor: { getState: () => state } } });
+  assert.deepEqual(controller.inspectorApi.composerSources('cmp').images.map((entry) => entry.value), images);
+
+
   // formats
   assert.deepEqual(model.canvasSize({ format: '1:1' }), { width: 1080, height: 1080 });
   assert.deepEqual(model.canvasSize({ format: '9:16', short_edge: 1080 }), { width: 1080, height: 1920 });
@@ -176,13 +192,21 @@ function testGradientModel() {
   assert.equal(model.expandStops(shape.gradient.stops).length, 2, 'two opaque stops need nothing in between');
 }
 
-// RGBA of the pixel x, y in a PNG (through ffmpeg) or from a resvg render
+// Decode each PNG once through resvg; thousands of fresh SVG renders made this pixel scan
+// exceed the suite deadline when other render tests ran in parallel.
+const decodedPixels = new WeakMap();
 async function pixelOf(png, x, y) {
-  const { Resvg } = require('@resvg/resvg-js');
-  // wrap the PNG in an SVG and let resvg decode it: no extra dependency
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><image href="data:image/png;base64,${png.toString('base64')}" x="${-x}" y="${-y}" width="${png.readUInt32BE(16)}" height="${png.readUInt32BE(20)}" image-rendering="optimizeSpeed"/></svg>`;
-  const pixels = new Resvg(svg, { fitTo: { mode: 'original' } }).render().pixels;
-  return [...pixels.slice(0, 4)];
+  let decoded = decodedPixels.get(png);
+  if (!decoded) {
+    const { Resvg } = require('@resvg/resvg-js');
+    const width = png.readUInt32BE(16);
+    const height = png.readUInt32BE(20);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image href="data:image/png;base64,${png.toString('base64')}" width="${width}" height="${height}" image-rendering="optimizeSpeed"/></svg>`;
+    decoded = { width, pixels: new Resvg(svg, { fitTo: { mode: 'original' } }).render().pixels };
+    decodedPixels.set(png, decoded);
+  }
+  const offset = (y * decoded.width + x) * 4;
+  return [...decoded.pixels.slice(offset, offset + 4)];
 }
 
 function near(actual, expected, tolerance = 6) {
