@@ -607,6 +607,11 @@ async function testInteractions() {
     assert.equal(google.calls[0].url, endpoint('gemini-nano-banana-3'));
     assert.deepEqual(bodyOf(google.calls[0]), { contents: [{ parts: [{ text: 'A kite' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K' } } });
   }
+  await ask(reply(PNG_B64), { ...base, image_size: '1K', mime_type: 'image/png' });
+  assert.equal(gemini.needsGoogle({ ...base, mime_type: 'image/png' }), true);
+  assert.equal(bodyOf(google.calls[0]).response_format.mime_type, 'image/png');
+  assert.equal(bodyOf(google.calls[0]).response_format.image_size, '1K');
+  assert.equal(google.calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
   let result = await ask(reply(PNG_B64, OTHER_B64, PNG_B64), { ...base, layers: 3, background: 'transparent', image_size: '4K',
     input_references: [{ type: 'image_url', image_url: { url: REF_URL } }] });
   let body = bodyOf(google.calls[0]);
