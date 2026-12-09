@@ -1,6 +1,6 @@
 'use strict';
 
-// The model of the Composer node (image.composer): a stage of a chosen format with free layers (images from the inputs, texts, shapes)
+// The model of the Composer node (image.composer): a stage of a chosen format with free layers (input or stored images, texts, shapes)
 // that a person moves, scales and turns with the mouse. Pure module (no DOM, no I/O), used by the server (lib/composer-render.js,
 // lib/nodes/nodes-composer.js, the agent access) and by the editor of the node view (public/nodes/composer-ui.js), so that both read
 // the layers, wrap the text and place the lines the same way. UMD: module.exports in Node, window.OCDNodes.composerModel in the browser.
@@ -10,7 +10,8 @@
 //   common  id, type ('image' | 'text' | 'shape'), name, x, y (top left corner of the unturned box, percent of width / height),
 //           w (percent of the width), h (percent of the height; a text box has the height of its lines), rotation (degrees, about the
 //           centre of the box), opacity (0..1), hidden, locked
-//   image   input (0-based number of the image at the input "images"), fit ('cover' fills the box and crops, 'contain' shows all,
+//   image   input (0-based number of the image at the input "images"), asset (null or 0-based index in the node param "assets",
+//           replacing input when set), fit ('cover' fills the box and crops, 'contain' shows all,
 //           'fill' stretches), flip_x, flip_y, radius (rounded corners, percent of the shorter side of the box)
 //   text    text, text_input (null, or the 0-based number of the text at the input "texts", which then replaces `text`), font (family),
 //           weight (100..1000), size (percent of the stage width), color (#rrggbb or #rrggbbaa), align ('left' | 'center' | 'right'),
@@ -46,6 +47,7 @@
     nameChars: 60,
     fontChars: 80,
     images: 16,
+    assets: 64,
     texts: 8,
     minEdge: 64,
     maxEdge: 8192,
@@ -263,7 +265,7 @@
   }
 
   const DEFAULTS = Object.freeze({
-    image: { x: 10, y: 10, w: 80, h: 80, input: 0, fit: 'cover', flip_x: false, flip_y: false, radius: 0 },
+    image: { x: 10, y: 10, w: 80, h: 80, input: 0, asset: null, fit: 'cover', flip_x: false, flip_y: false, radius: 0 },
     text: {
       x: 10,
       y: 40,
@@ -312,6 +314,7 @@
     };
     if (type === 'image') {
       layer.input = intIn(raw.input, 0, LIMITS.images - 1, base.input);
+      layer.asset = raw.asset === null || raw.asset === undefined || raw.asset === '' ? null : intIn(raw.asset, 0, LIMITS.assets - 1, null);
       layer.fit = FITS.includes(raw.fit) ? raw.fit : base.fit;
       layer.flip_x = raw.flip_x === true;
       layer.flip_y = raw.flip_y === true;
@@ -420,6 +423,84 @@
       w: round((box.w / canvas.width) * 100),
       h: round((box.h / canvas.height) * 100)
     };
+  }
+
+  // The unturned image in stage pixels: fill stretches to the box, contain fits inside, cover reaches beyond its edges.
+  // An unknown image size uses the box. Rotation and flips do not change this rectangle.
+  function imageRect(layer, canvas, imageSize) {
+    const box = boxPx(layer, canvas);
+    if (layer.fit === 'fill' || !imageSize || !Number.isFinite(imageSize.width) || !Number.isFinite(imageSize.height) || imageSize.width <= 0 || imageSize.height <= 0) return box;
+    const scale = (layer.fit === 'contain' ? Math.min : Math.max)(box.w / imageSize.width, box.h / imageSize.height);
+    const w = imageSize.width * scale;
+    const h = imageSize.height * scale;
+    return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+  }
+
+  // The visible part of the image as fractions { x, y, w, h } of the whole image. Only cover crops it.
+  function visibleImageRect(layer, canvas, imageSize) {
+    if (layer.fit !== 'cover') return { x: 0, y: 0, w: 1, h: 1 };
+    const box = boxPx(layer, canvas);
+    const image = imageRect(layer, canvas, imageSize);
+    return { x: clamp((box.x - image.x) / image.w, 0, 1), y: clamp((box.y - image.y) / image.h, 0, 1), w: clamp(box.w / image.w, 0, 1), h: clamp(box.h / image.h, 0, 1) };
+  }
+
+  // New image layers for cropped files of one image, bottom first. Each rect is a fraction of the original image; its centre
+  // follows the old box's turn, its contents and position follow the flips. Invalid parts are left out; nothing is mutated.
+  function splitIntoLayers(layer, canvas, imageSize, parts, existing = []) {
+    const image = imageRect(layer, canvas, imageSize);
+    const box = boxPx(layer, canvas);
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const radians = ((layer.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const out = [];
+    for (const part of Array.isArray(parts) ? parts : []) {
+      if (!isObject(part) || !Number.isInteger(part.asset) || part.asset < 0 || part.asset >= LIMITS.assets || !isObject(part.rect)) continue;
+      const { x, y, w, h } = part.rect;
+      if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1 + 1e-9 || y + h > 1 + 1e-9) continue;
+      const rect = {
+        x: image.x + (layer.flip_x ? 1 - x - w : x) * image.w,
+        y: image.y + (layer.flip_y ? 1 - y - h : y) * image.h,
+        w: w * image.w,
+        h: h * image.h
+      };
+      const dx = rect.x + rect.w / 2 - cx;
+      const dy = rect.y + rect.h / 2 - cy;
+      rect.x = cx + dx * cos - dy * sin - rect.w / 2;
+      rect.y = cy + dx * sin + dy * cos - rect.h / 2;
+      out.push(newLayer('image', [...existing, layer, ...out], {
+        ...layer, ...fromPx(rect, canvas), asset: part.asset, name: part.name, fit: 'fill', radius: 0, hidden: false, locked: false
+      }));
+    }
+    return out;
+  }
+
+  // A new stack with the old layer hidden in place and its split layers directly above, in their given z-order.
+  function replaceWithSplit(layers, layerId, newLayers) {
+    const index = layers.findIndex((layer) => layer.id === layerId);
+    if (index < 0) return layers.slice();
+    return [...layers.slice(0, index), { ...layers[index], hidden: true }, ...newLayers, ...layers.slice(index + 1)];
+  }
+
+  // A stage point (pixels) back into the image: { u, v } in 0..1, undoing rotation, fit and flips. Outside the box or a contain
+  // image it is null, so the editor can test the alpha of the corresponding image pixel.
+  function imagePoint(layer, canvas, imageSize, point) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+    const box = boxPx(layer, canvas);
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const radians = ((layer.rotation || 0) * Math.PI) / 180;
+    const dx = point.x - cx;
+    const dy = point.y - cy;
+    const x = cx + dx * Math.cos(radians) + dy * Math.sin(radians);
+    const y = cy - dx * Math.sin(radians) + dy * Math.cos(radians);
+    if (x < box.x - 1e-9 || x > box.x + box.w + 1e-9 || y < box.y - 1e-9 || y > box.y + box.h + 1e-9) return null;
+    const image = imageRect(layer, canvas, imageSize);
+    const u = (x - image.x) / image.w;
+    const v = (y - image.y) / image.h;
+    if (u < -1e-9 || u > 1 + 1e-9 || v < -1e-9 || v > 1 + 1e-9) return null;
+    return { u: clamp(layer.flip_x ? 1 - u : u, 0, 1), v: clamp(layer.flip_y ? 1 - v : v, 0, 1) };
   }
 
   // The four corners of a turned box (pixels)
@@ -684,23 +765,38 @@
   // A short description of the model for agents (the param brief of the agent access and the help of the assistant)
   const AGENT_FORMAT =
     'Object {"layers":[...]}, bottom layer first, at most 40. Units are percent of the stage: x, y = top left of the box (percent of width, height), ' +
-    'w = percent of width, h = percent of height, rotation in degrees, opacity 0..1. Image layer: {"type":"image","input":0 (0-based number at the input images),"fit":"cover|contain|fill","radius":0..50}. ' +
+    'w = percent of width, h = percent of height, rotation in degrees, opacity 0..1; "name" names any layer. Image layer: {"type":"image","input":0 (0-based number at the input images),' +
+    '"asset":null or 0-based number in the node param "assets" (files stored with the node, e.g. by split_composer_layer); when set it replaces input,"fit":"cover|contain|fill","radius":0..50}. ' +
     'Text layer: {"type":"text","text":"...","text_input":null or 0-based number at the input texts,"font":"Inter Tight|DM Sans|Montserrat|Space Grotesk|Anton|Playfair Display|Instrument Serif|JetBrains Mono or a brand font","weight":100..900,' +
     '"size":percent of the stage width,"color":"#rrggbb","align":"left|center|right","line_height":1.15,"letter_spacing":0,"uppercase":false,"shadow":false,"gradient":null} (a text box is as high as its lines). ' +
     'Shape layer: {"type":"shape","shape":"rect|ellipse","fill":"#rrggbb or #rrggbbaa","radius":0..50,"gradient":null}. ' +
     '"gradient" (shapes and texts) replaces fill or color when set: {"type":"linear|radial","angle":degrees like CSS (90 = left to right, 180 = top to bottom; linear only),' +
     '"stops":[{"at":0..100,"color":"#rrggbb or #rrggbbaa (aa = opacity, 00 = transparent)"}, ...] (2 to 6 stops)}; null = the plain fill or color.';
 
-  // Percent-based boxes match the whole stage at any canvas resolution. Appended order is z-order.
+  // "Blend naturally" (as in the compositor of Weavy): the picture of the Composer through Nano Banana 3 ("Edit image") with this
+  // prompt, so that the parts look like one photograph. The editor and the server (lib/nodes/composer-service.js) make the node.
+  const NATURAL_PROMPT =
+    'Make this composite look seamless and natural, like one photograph: match the light, the direction and softness of the shadows, ' +
+    'the colours, the white balance, the grain and the perspective of all elements to each other, and blend their edges. Keep the layout, ' +
+    'the position, size and shape of every element and every text exactly as they are; do not add, remove or rewrite anything.';
+  const NATURAL_TITLE = Object.freeze({ de: 'Natürlich einpassen', en: 'Blend naturally', es: 'Integrar de forma natural' });
+  // The node of "Blend naturally" is found again by the start of its prompt (the person may add words at the end)
+  const isNaturalFinishPrompt = (prompt) => typeof prompt === 'string' && prompt.startsWith(NATURAL_PROMPT.slice(0, 60));
+
+  // Percent-based boxes match the whole stage at any canvas resolution, or the cropped box of an image.layers entry. Appended order is z-order.
   function fullStageImageLayers(existing, images) {
     const layers = existing.slice();
     for (const [input, entry] of images.entries()) {
-      layers.push(newLayer('image', layers, { input, name: entry?.label || '', x: 0, y: 0, w: 100, h: 100, fit: 'fill' }));
+      const box = isObject(entry?.box) ? entry.box : { x: 0, y: 0, w: 100, h: 100 };
+      layers.push(newLayer('image', layers, { input, name: entry?.label || entry?.name || '', x: box.x, y: box.y, w: box.w, h: box.h, fit: 'fill' }));
     }
     return layers;
   }
 
   return {
+    NATURAL_PROMPT,
+    NATURAL_TITLE,
+    isNaturalFinishPrompt,
     fullStageImageLayers,
     FORMATS,
     FORMAT_OPTIONS,
@@ -731,6 +827,11 @@
     newLayer,
     layerSummary,
     boxPx,
+    imageRect,
+    visibleImageRect,
+    splitIntoLayers,
+    replaceWithSplit,
+    imagePoint,
     fromPx,
     corners,
     bounds,

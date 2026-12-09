@@ -457,6 +457,41 @@
   }
 
   // items: [{ value, label? }]. Shows one item at a time with navigation, zoom (images) and download.
+  // Before / after of an edited image: both on top of each other, the "after" cut at the slider (drag on the image or the slider).
+  // The before image is stretched to the box of the after image, so the two line up also when the sizes differ.
+  function compareView(before, after) {
+    const afterImg = el('img', { class: 'nv-compare-img', src: ui.mediaUrl(after), alt: '', draggable: 'false' });
+    const beforeImg = el('img', { class: 'nv-compare-img is-before', src: ui.mediaUrl(before), alt: '', draggable: 'false' });
+    const line = el('div', { class: 'nv-compare-line' });
+    const labelBefore = el('span', { class: 'nv-compare-tag is-before', text: T('nodes.preview.before') });
+    const labelAfter = el('span', { class: 'nv-compare-tag is-after', text: T('nodes.preview.after') });
+    const frame = el('div', { class: 'nv-compare' }, afterImg, beforeImg, line, labelBefore, labelAfter);
+    const slider = el('input', { class: 'nv-compare-range', type: 'range', min: '0', max: '100', step: '0.5', value: '50', 'aria-label': T('nodes.preview.compare') });
+    const set = (percent) => {
+      const value = Math.max(0, Math.min(100, percent));
+      beforeImg.style.clipPath = `inset(0 ${100 - value}% 0 0)`;
+      line.style.left = `${value}%`;
+      slider.value = String(value);
+    };
+    slider.addEventListener('input', () => set(Number(slider.value)));
+    slider.addEventListener('keydown', (event) => event.stopPropagation());
+    let dragging = false;
+    const fromPointer = (event) => {
+      const rect = frame.getBoundingClientRect();
+      if (rect.width > 0) set(((event.clientX - rect.left) / rect.width) * 100);
+    };
+    frame.addEventListener('pointerdown', (event) => {
+      dragging = true;
+      frame.setPointerCapture(event.pointerId);
+      fromPointer(event);
+    });
+    frame.addEventListener('pointermove', (event) => dragging && fromPointer(event));
+    frame.addEventListener('pointerup', () => (dragging = false));
+    frame.addEventListener('pointercancel', () => (dragging = false));
+    set(50);
+    return el('div', { class: 'nv-compare-wrap' }, frame, slider);
+  }
+
   function openViewer(items, startIndex, options = {}) {
     const list = (items || []).filter((item) => isViewable(item.value));
     if (!list.length) return null;
@@ -517,7 +552,9 @@
       title.textContent = [options.title, item.label].filter(Boolean).join(' · ');
       counter.textContent = list.length > 1 ? `${index + 1} / ${list.length}` : '';
       actions.textContent = '';
-      if (value.type === 'image') {
+      if (value.type === 'image' && item.before && item.before.url && options.compare !== false) {
+        stage.append(compareView(item.before, value));
+      } else if (value.type === 'image') {
         const img = el('img', { class: `nv-viewer-img${alphaClass(value)}`, src: ui.mediaUrl(value), alt: '', draggable: 'false' });
         zoom.img = img;
         stage.append(img);

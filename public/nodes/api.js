@@ -150,6 +150,8 @@
     listWorkflows: (q) => request('GET', `/api/workflows${q ? `?q=${enc(q)}` : ''}`),
     createWorkflow: (body) => request('POST', '/api/workflows', body || {}),
     getWorkflow: (id) => request('GET', `/api/workflows/${enc(id)}`),
+    composerSplitInfo: (id, nodeId, query = {}) => request('GET', `/api/workflows/${enc(id)}/composer/${enc(nodeId)}/split-info?layers=${enc(query.layers || 'auto')}&resolution=${enc(query.resolution || '1K')}`),
+    composerSplit: (id, nodeId, body) => request('POST', `/api/workflows/${enc(id)}/composer/${enc(nodeId)}/split`, body),
     timelineNodes: (id) => request('GET', `/api/workflows/${enc(id)}/timeline`),
     getTimeline: (id, nodeId) => request('GET', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}`),
     reviewTimeline: (id, nodeId, body) => request('PUT', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}/review`, body),

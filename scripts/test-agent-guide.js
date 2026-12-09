@@ -16,12 +16,13 @@ const TOOL_NAMES = new Set([
   'list_influencers', 'get_influencer', 'create_influencer', 'update_influencer', 'add_influencer_image',
   'get_influencer_site', 'update_influencer_site', 'add_influencer_site_item',
   'remove_influencer_site_item', 'publish_influencer_site',
-  'get_timeline', 'review_timeline_clips', 'timeline_clip_feedback', 'reapply_timeline_feedback'
+  'get_timeline', 'review_timeline_clips', 'timeline_clip_feedback', 'reapply_timeline_feedback',
+  'get_composer', 'edit_composer', 'split_composer_layer', 'composer_natural_finish'
 ]);
 
 async function main() {
   const topics = listTopics();
-  assert.deepEqual(topics.map((topic) => topic.id), ['workflow-basics', 'hud-music-video', 'guest-character', 'news-show', 'costs', 'timeline-review', 'influencers']);
+  assert.deepEqual(topics.map((topic) => topic.id), ['workflow-basics', 'hud-music-video', 'guest-character', 'news-show', 'costs', 'timeline-review', 'images-and-composer', 'influencers']);
   assert.deepEqual(listTopics(), topics, 'stable order');
   for (const topic of topics) {
     assert.ok(topic.title && topic.summary);
