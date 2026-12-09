@@ -660,6 +660,8 @@ async function testSharing(ctx) {
     ['POST', `/api/workflows/${id}/timeline/n1/clips/story:0/feedback`, { text: 'x', rev: 1 }],
     ['GET', `/api/workflows/${id}/composer/n1/split-info`],
     ['POST', `/api/workflows/${id}/composer/n1/split`, { layerId: 'l1', maxUsd: 1 }],
+    ['GET', `/api/workflows/${id}/composer/n1/text-info`],
+    ['POST', `/api/workflows/${id}/composer/n1/text-to-layers`, { layerId: 'l1', maxUsd: 1 }],
     ['GET', `/api/workflows/${id}/events`]
   ];
   for (const email of [P3, GUEST, PAB]) {

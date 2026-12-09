@@ -483,6 +483,42 @@
     return [...layers.slice(0, index), { ...layers[index], hidden: true }, ...newLayers, ...layers.slice(index + 1)];
   }
 
+  // Editable texts use the same image-to-stage transform as split image parts. A line box is fontPx * line_height.
+  function textIntoLayers(layer, canvas, imageSize, texts, existing = []) {
+    const image = imageRect(layer, canvas, imageSize);
+    const visible = visibleImageRect(layer, canvas, imageSize);
+    const out = [];
+    for (const text of Array.isArray(texts) ? texts : []) {
+      if (!isObject(text) || typeof text.text !== 'string' || !text.text.trim() || !Number.isFinite(text.lineFraction) || !(text.lineFraction > 0)) continue;
+      const rect = text.rect;
+      // Text layers cannot clip half a glyph; keep only groups fully inside the visible image.
+      if (!isObject(rect) || rect.x < visible.x - 1e-6 || rect.y < visible.y - 1e-6 ||
+        rect.x + rect.w > visible.x + visible.w + 1e-6 || rect.y + rect.h > visible.y + visible.h + 1e-6) continue;
+      const placed = splitIntoLayers(layer, canvas, imageSize, [{ asset: 0, rect: text.rect }], existing)[0];
+      if (!placed) continue;
+      const lineHeight = 1.15;
+      out.push(newLayer('text', [...existing, layer, ...out], {
+        x: placed.x, y: placed.y, w: placed.w, h: placed.h,
+        rotation: placed.rotation, opacity: layer.opacity,
+        text: text.text, name: text.text.replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameChars),
+        color: text.color, align: text.align, weight: text.weight, font: text.font,
+        uppercase: text.uppercase, letter_spacing: text.letterSpacing,
+        size: (text.lineFraction * image.h / lineHeight / canvas.width) * 100,
+        line_height: lineHeight, hidden: false, locked: false
+      }));
+    }
+    return out;
+  }
+
+  function cleanedImageLayer(layer, existing, assetIndex, name) {
+    return newLayer('image', [...(existing || []), layer], { ...layer, asset: assetIndex, name: name || layer.name, hidden: false });
+  }
+
+  // The editor can apply this whole stack in a single undo step.
+  function replaceWithText(layers, layerId, cleanedLayer, textLayers) {
+    return replaceWithSplit(layers, layerId, [cleanedLayer, ...textLayers]);
+  }
+
   // A stage point (pixels) back into the image: { u, v } in 0..1, undoing rotation, fit and flips. Outside the box or a contain
   // image it is null, so the editor can test the alpha of the corresponding image pixel.
   function imagePoint(layer, canvas, imageSize, point) {
@@ -771,7 +807,8 @@
     '"size":percent of the stage width,"color":"#rrggbb","align":"left|center|right","line_height":1.15,"letter_spacing":0,"uppercase":false,"shadow":false,"gradient":null} (a text box is as high as its lines). ' +
     'Shape layer: {"type":"shape","shape":"rect|ellipse","fill":"#rrggbb or #rrggbbaa","radius":0..50,"gradient":null}. ' +
     '"gradient" (shapes and texts) replaces fill or color when set: {"type":"linear|radial","angle":degrees like CSS (90 = left to right, 180 = top to bottom; linear only),' +
-    '"stops":[{"at":0..100,"color":"#rrggbb or #rrggbbaa (aa = opacity, 00 = transparent)"}, ...] (2 to 6 stops)}; null = the plain fill or color.';
+    '"stops":[{"at":0..100,"color":"#rrggbb or #rrggbbaa (aa = opacity, 00 = transparent)"}, ...] (2 to 6 stops)}; null = the plain fill or color. ' +
+    'composer_text_to_layers replaces image lettering with editable text above a cleaned image, keeping the original hidden.';
 
   // "Blend naturally" (as in the compositor of Weavy): the picture of the Composer through Nano Banana 3 ("Edit image") with this
   // prompt, so that the parts look like one photograph. The editor and the server (lib/nodes/composer-service.js) make the node.
@@ -831,6 +868,9 @@
     visibleImageRect,
     splitIntoLayers,
     replaceWithSplit,
+    textIntoLayers,
+    cleanedImageLayer,
+    replaceWithText,
     imagePoint,
     fromPx,
     corners,

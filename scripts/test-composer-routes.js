@@ -30,6 +30,12 @@ function makeApp() {
     sessions: { isValidId: (id) => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id) },
     store: { readWorkflow: async () => ({ id: 'workflow' }) },
     composerService: {
+      textInfo: (options) => { calls.push({ kind: 'text-info', options }); return info; },
+      textToLayers: async (who, id, request) => {
+        calls.push({ kind: 'text', viewer: who, id, request });
+        if (request.layerId?.startsWith('error:')) throw failure(request.layerId.slice(6));
+        return outcome;
+      },
       splitInfo: (options) => { calls.push({ kind: 'info', options }); return info; },
       splitLayer: async (who, id, request) => {
         calls.push({ kind: 'split', viewer: who, id, request });
@@ -44,7 +50,7 @@ function makeApp() {
 function handlerClient(app) {
   return async (method, url, body) => {
     const parsed = new URL(url, 'http://test.invalid');
-    const match = /^\/api\/workflows\/([^/]+)\/composer\/([^/]+)\/(split-info|split)$/.exec(parsed.pathname);
+    const match = /^\/api\/workflows\/([^/]+)\/composer\/([^/]+)\/(split-info|split|text-info|text-to-layers)$/.exec(parsed.pathname);
     assert.ok(match, 'the test URL must name a Composer route');
     const routePath = `/api/workflows/:id/composer/:nodeId/${match[3]}`;
     const layer = app._router.stack.find((entry) => entry.route?.path === routePath && entry.route.methods[method.toLowerCase()]);
@@ -102,9 +108,27 @@ async function exercise(request) {
     assert.equal(result.body.error, `Test ${code}`);
     assert.deepEqual(result.body.params, { estimateUsd: info.estimateUsd }, 'structured approval details reach the client');
   }
+  result = await request('GET', `${root}/text-info?resolution=2K`);
+  assert.deepEqual(result, { status: 200, body: info });
+  assert.deepEqual(calls.at(-1), { kind: 'text-info', options: { resolution: '2K' } });
+  const textBody = { layerId: 'photo', assetId: 'asset-1', resolution: '2K', lang: 'en', maxUsd: 1, apply: true };
+  result = await request('POST', `${root}/text-to-layers`, textBody);
+  assert.deepEqual(result, { status: 200, body: outcome });
+  assert.deepEqual(calls.at(-1), { kind: 'text', viewer, id: 'workflow', request: { ...textBody, nodeId: 'composer', apply: false } });
+  await request('POST', `${root}/text-to-layers`, { layerId: 123, assetId: '../foreign' });
+  assert.equal(calls.at(-1).request.assetId, undefined);
+  assert.equal(calls.at(-1).request.layerId, '');
+  for (const [code, status] of [['COMPOSER_NO_TEXT', 409], ['COMPOSER_NEEDS_APPROVAL', 409], ['COMPOSER_UNAVAILABLE', 409], ['FORBIDDEN_FOR_ROLE', 403]]) {
+    assert.equal(STATUS_BY_CODE[code], status);
+    result = await request('POST', `${root}/text-to-layers`, { ...textBody, layerId: `error:${code}` });
+    assert.equal(result.status, status);
+    assert.equal(result.body.code, code);
+    assert.deepEqual(result.body.params, { estimateUsd: info.estimateUsd });
+  }
   const count = calls.length;
   for (const [method, url] of [['GET', '/api/workflows/bad%20id/composer/composer/split-info'],
-    ['POST', '/api/workflows/workflow/composer/bad%20id/split']]) {
+    ['POST', '/api/workflows/workflow/composer/bad%20id/split'],
+    ['GET', '/api/workflows/bad%20id/composer/composer/text-info'], ['POST', '/api/workflows/workflow/composer/bad%20id/text-to-layers']]) {
     result = await request(method, url, {});
     assert.deepEqual([result.status, result.body.code], [400, 'INVALID_ID']);
   }
@@ -112,7 +136,7 @@ async function exercise(request) {
   viewer = { active: true, email: 'test@example.invalid' };
   canUse = false;
   try {
-    for (const [method, action] of [['GET', 'split-info'], ['POST', 'split']]) {
+    for (const [method, action] of [['GET', 'split-info'], ['POST', 'split'], ['GET', 'text-info'], ['POST', 'text-to-layers']]) {
       result = await request(method, `${root}/${action}`, method === 'POST' ? body : undefined);
       assert.deepEqual([result.status, result.body.code], [404, 'WORKFLOW_NOT_FOUND']);
     }

@@ -53,6 +53,12 @@ async function main() {
     composerSplit: async (viewer, id, request) => { calls.push(['split', id, request]);
       return { workflowId: id, rev: 9, nodeId: 'c1', layerId: 'l1', added: ['l3'], costUsd: 0.13, estimateUsd: 0.2352,
         params: { layers: { layers: [{ id: 'l1', type: 'image', input: 0, hidden: true }, { id: 'l3', type: 'image', asset: 1, name: 'Person', x: 10, y: 20, w: 30, h: 40 }] } } }; },
+    composerTextInfo: (options) => ({ estimateUsd: 0.055, available: true, resolution: options.resolution || '1K' }),
+    composerText: async (viewer, id, request) => {
+      calls.push(['text', id, request]);
+      return { workflowId: id, rev: 10, nodeId: 'c1', layerId: 'l1', added: ['clean', 'txt'], costUsd: 0.05, estimateUsd: 0.055,
+        params: { layers: { layers: [{ id: 'clean', type: 'image', asset: 1 }, { id: 'txt', type: 'text', text: 'Hi', name: 'Hi' }] } } };
+    },
     composerNaturalFinish: async (viewer, id, request) => { calls.push(['blend', id, request]); return { workflowId: id, editNodeId: 'blend', created: true, rev: 10 }; }
   };
   const tools = Object.fromEntries(createComposerTools({ service }).map((tool) => [tool.name, tool]));
@@ -87,6 +93,18 @@ async function main() {
   assert.equal(request.maxUsd, 0.3);
   assert.equal(request.lang, 'en');
   assert.equal(request.layers, '4');
+
+  const textEstimate = await tools.composer_text_to_layers.handler({ workflow_id: 'w1', node_id: 'c1', layer_id: 'l1' }, context);
+  assert.equal(textEstimate.estimate_usd, 0.055);
+  assert.equal(calls.some((call) => call[0] === 'text'), false);
+  assert.equal(tools.composer_text_to_layers.right, 'start');
+  await assert.rejects(tools.composer_text_to_layers.handler({ workflow_id: 'w1', node_id: 'c1', layer_id: 'l2' }, context), /only an image layer/);
+  await assert.rejects(tools.composer_text_to_layers.handler({ workflow_id: 'w1', node_id: 'c1', layer_id: 'missing' }, context), /COMPOSER_LAYER_NOT_FOUND/);
+  const textAnswer = await tools.composer_text_to_layers.handler({ workflow_id: 'w1', node_id: 'c1', layer_id: 'l1', max_usd: 0.1, rev: 7, resolution: '2K', lang: 'en' }, context);
+  assert.equal(textAnswer.cost_usd, 0.05);
+  assert.deepEqual(textAnswer.added_layers.map((layer) => layer.id), ['clean', 'txt']);
+  assert.deepEqual(calls.find((call) => call[0] === 'text')[2], { nodeId: 'c1', layerId: 'l1', resolution: '2K', lang: 'en', maxUsd: 0.1, rev: 7 });
+  assert.match(composerToolError(Object.assign(new Error('x'), { code: 'COMPOSER_NO_TEXT' })).message, /Detection was charged; no image edit/);
 
   const blend = await tools.composer_natural_finish.handler({ workflow_id: 'w1', node_id: 'c1' }, context);
   assert.deepEqual(blend.run_request, { mode: 'node', node_ids: ['blend'] });

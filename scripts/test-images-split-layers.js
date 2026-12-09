@@ -113,6 +113,24 @@ async function main() {
   // at pixel 24, not 25; the returned box must not include an extra row of content.
   const preciseClip = cropLayer(source, { clip: { x: 0.3, y: 0.4, w: 0.08, h: 0.08 } });
   assert.deepEqual(preciseClip.box, { x: 30, y: 40, w: 8, h: 8 }, 'clip rounding must not add a pixel at an exact decimal boundary');
+  response = { data: [source], usage: { cost: 0.044 } };
+  const removal = await tools.runRemoveText(ctx, { reference_asset_ids: ['source'], image_size: '1K', prompt: 'Ignored override' });
+  assert.equal(removal.cost, 0.044);
+  assert.equal(removal.asset.id, `asset-${saved.length}`);
+  const payload = calls.at(-1);
+  assert.equal(payload.prompt, tools.TEXT_REMOVE_PROMPT);
+  assert.equal(payload.model, realGemini.NB3_MODEL);
+  assert.equal(payload.mime_type, 'image/png');
+  assert.equal(payload.image_size, '1K');
+  assert.deepEqual(payload.input_references, refs);
+  assert.equal(saved.at(-1).ext, '.png');
+  assert.equal(costs.at(-1).row.cost, 0.044);
+  assert.strictEqual(costs.at(-1).ctx.budgetGrant, grants.at(-1).grant);
+  assert.equal(grants.at(-1).options.label, 'image.edit');
+  assert.equal(grants.at(-1).options.estimateUsd, realGemini.estimateUsd({ size: '1K', references: 1 }));
+  assert.equal(grants.at(-1).grant.released, 1);
+  await assert.rejects(tools.runRemoveText(ctx, { reference_asset_ids: [] }), /Exactly one image/);
+  assert.equal(grants.at(-1).grant.released, 1);
   console.log('test-images-split-layers.js: ok');
 }
 

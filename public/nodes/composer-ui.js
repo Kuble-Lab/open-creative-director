@@ -1497,7 +1497,10 @@
       const splitBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-cmp-split', title: T('nodes.composer.split.title') }, icon('layers', 14), el('span', { text: T('nodes.composer.split') }));
       splitBtn.disabled = !url || splitting || typeof workflowId !== 'function';
       splitBtn.addEventListener('click', () => splitLayer(layer.id));
-      out.push(section(T('nodes.composer.image'), fields, splitBtn));
+      const textBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-cmp-split', title: T('nodes.composer.textify.title') }, icon('text', 14), el('span', { text: T('nodes.composer.textify') }));
+      textBtn.disabled = splitBtn.disabled;
+      textBtn.addEventListener('click', () => textLayers(layer.id));
+      out.push(section(T('nodes.composer.image'), fields, el('div', { class: 'nv-cmp-split-row' }, splitBtn, textBtn)));
       out.push(
         section(
           T('nodes.composer.fit'),
@@ -1577,7 +1580,7 @@
             if (current && document.activeElement !== area) area.value = current.text;
           }
         });
-        content.append(el('label', { class: 'nv-cmp-field is-wide' }, el('span', { text: T('nodes.composer.text') }), area));
+        content.append(el('label', { class: 'nv-cmp-field is-wide' }, el('span', { text: T('nodes.composer.textify') }), area));
       }
       out.push(section(T('nodes.composer.text'), content));
 
@@ -1827,6 +1830,83 @@
         });
         paintProps(true);
         ui.toast(T('nodes.composer.split.done', { count: answer.parts.length, amount: money(answer.costUsd) }));
+        if (global.OCAccess && global.OCAccess.me && global.OCAccess.me().restricted) global.OCAccess.refreshMe().catch(() => {});
+      } catch (err) {
+        ui.toast((global.OCAccess && global.OCAccess.accountRuleMessage && global.OCAccess.accountRuleMessage(err.body)) || err.message, { kind: 'warn' });
+      } finally {
+        splitting = false;
+        root.classList.remove('is-busy');
+        if (root.isConnected) {
+          showHint('');
+          paintProps(true);
+        }
+      }
+    }
+
+    /* ----- Text in the image becomes editable text layers (paid: detection plus Nano Banana 3 at Google) ----- */
+
+    async function askText() {
+      const id = workflowId();
+      const size = el('select', { class: 'nv-input' });
+      for (const value of ['1K', '2K', '4K']) size.append(el('option', { value, text: value }));
+      const price = el('p', { class: 'nv-field-hint', text: '…' });
+      let estimate = null;
+      let available = true;
+      const refresh = async () => {
+        try {
+          const info = await OCD.api.composerTextInfo(id, nodeId, { resolution: size.value });
+          estimate = info.estimateUsd;
+          available = info.available;
+          price.textContent = available === true ? T('nodes.composer.split.price', { amount: money(estimate) }) : String(available);
+        } catch (err) {
+          estimate = null;
+          price.textContent = err.message;
+        }
+      };
+      size.addEventListener('change', refresh);
+      const body = el('div', { class: 'nv-dialog-field nv-cmp-split-form' },
+        el('label', { class: 'nv-field' }, el('span', { text: T('nodes.composer.split.resolution') }), size), price);
+      await refresh();
+      const answer = await ui.dialog({
+        title: T('nodes.composer.textify.dialogTitle'),
+        message: T('nodes.composer.textify.message'),
+        body,
+        width: 440,
+        buttons: [
+          { label: T('nodes.common.cancel'), value: false, cancel: true },
+          { label: T('nodes.composer.textify.confirm'), value: true, primary: true, enter: false, onClick: () => estimate !== null && available === true }
+        ]
+      });
+      return answer ? { resolution: size.value, maxUsd: estimate } : null;
+    }
+
+    async function textLayers(layerId) {
+      const layer = layerById(layerId);
+      if (!layer || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
+      const options = await askText();
+      if (!options || !root.isConnected) return;
+      splitting = true;
+      root.classList.add('is-busy');
+      showHint(T('nodes.composer.textify.busy'));
+      paintProps(true);
+      try {
+        if (typeof flush === 'function') await flush();
+        const { entry, stored } = imageSource(layer);
+        const assetId = !stored && entry && entry.value && typeof entry.value.assetId === 'string' ? entry.value.assetId : undefined;
+        const answer = await OCD.api.composerTextToLayers(workflowId(), nodeId, { layerId, assetId, ...options, lang: lang() });
+        if (!root.isConnected) return;
+        change(() => {
+          const now = layerById(layerId);
+          if (!now) return;
+          const base = doc.assets.length;
+          doc.assets = [...doc.assets, ...answer.newAssets];
+          const cleaned = model.cleanedImageLayer(now, doc.layers, base + answer.cleaned.asset, now.name);
+          const fresh = model.textIntoLayers(now, canvas(), answer.imageSize, answer.texts, [...doc.layers, cleaned]);
+          doc.layers = model.replaceWithText(doc.layers, now.id, cleaned, fresh);
+          selected = fresh.length ? fresh[fresh.length - 1].id : cleaned.id;
+        });
+        paintProps(true);
+        ui.toast(T('nodes.composer.textify.done', { count: answer.texts.length, amount: money(answer.costUsd) }));
         if (global.OCAccess && global.OCAccess.me && global.OCAccess.me().restricted) global.OCAccess.refreshMe().catch(() => {});
       } catch (err) {
         ui.toast((global.OCAccess && global.OCAccess.accountRuleMessage && global.OCAccess.accountRuleMessage(err.body)) || err.message, { kind: 'warn' });

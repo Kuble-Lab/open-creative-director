@@ -15,9 +15,14 @@ async function main() {
   try {
     const file = path.join(dir, 'source.png');
     await fsp.writeFile(file, png.encode({ width: 200, height: 100, data: new Uint8Array(200 * 100 * 4) }));
-    let hasKey = true;
+    let hasKey = true, hasOpenrouter = true;
+    let detection = { texts: [], costUsd: 0.01 };
+    const detectCalls = [], removeCalls = [];
+    const textModule = require('../lib/composer-text');
     const { createComposerService, NATURAL_PROMPT } = loadTestModule(require.resolve('../lib/nodes/composer-service'), [], {
-      '../gemini-images': { ...gemini, hasKey: () => hasKey }
+      '../gemini-images': { ...gemini, hasKey: () => hasKey },
+      '../openrouter': { hasKey: () => hasOpenrouter },
+      '../composer-text': { ...textModule, detectTexts: async (options) => { detectCalls.push(options); return detection; } }
     });
     const viewer = { active: false, email: 'test@example.invalid' };
     const original = { id: 'photo', type: 'image', input: 0, asset: 0, x: 10, y: 20, w: 60, h: 40, fit: 'fill' };
@@ -34,8 +39,9 @@ async function main() {
     const editDef = { type: 'image.edit', version: 2, params: [
       { id: 'resolution', kind: 'select', default: '1K' }, { id: 'prompt', kind: 'textarea', default: '' }
     ] };
+    let results = { nodes: {} };
     const store = {
-      getWorkflow: async (id) => { assert.equal(id, workflow.id); return { workflow, results: { nodes: {} } }; },
+      getWorkflow: async (id) => { assert.equal(id, workflow.id); return { workflow, results }; },
       readWorkflow: async (id) => { assert.equal(id, workflow.id); return workflow; },
       saveGraph: async (id, options) => {
         assert.equal(id, workflow.id);
@@ -63,6 +69,9 @@ async function main() {
           { asset: { id: 'background' }, name: 'Sky', box: { x: 0, y: 0, w: 100, h: 100 } },
           { asset: { id: 'foreground' }, name: 'Person', box: { x: 25, y: 10, w: 50, h: 80 } }
         ], cost: 0.17, composites: 1 };
+      }, runRemoveText: async (ctx, args) => {
+        removeCalls.push({ ctx, args });
+        return { asset: { id: 'cleaned' }, cost: 0.04 };
       } }
     });
     hasKey = false;
@@ -172,6 +181,114 @@ async function main() {
     assert.equal(service.naturalFinishPlan(collision, 'composer').editNodeId, 'blend2');
     assert.equal(saves.length, 1, 'naturalFinishPlan itself never persists');
 
+    const textRequest = { nodeId: 'composer', layerId: 'photo', resolution: '2K', lang: 'en' };
+    const textEstimate = service.textInfo(textRequest).estimateUsd;
+    assert.equal(textEstimate, Math.round((0.02 + gemini.estimateUsd({ size: '2K', references: 1 })) * 1e6) / 1e6);
+    assert.equal(service.textInfo().available, true);
+    for (const key of ['gemini', 'openrouter']) {
+      hasKey = key !== 'gemini'; hasOpenrouter = key !== 'openrouter';
+      assert.match(service.textInfo().available, /GEMINI_API_KEY.*OPENROUTER_API_KEY/);
+      await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: 1 }), { code: 'COMPOSER_UNAVAILABLE' });
+    }
+    hasKey = true; hasOpenrouter = true;
+    for (const maxUsd of [undefined, textEstimate - 0.001]) {
+      await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd }), (error) => {
+        assert.equal(error.code, 'COMPOSER_NEEDS_APPROVAL');
+        assert.equal(error.params.estimateUsd, textEstimate);
+        return true;
+      });
+    }
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, layerId: 'missing', maxUsd: 1 }), { code: 'COMPOSER_LAYER_NOT_FOUND' });
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, layerId: 'caption', maxUsd: 1 }), { code: 'INVALID_REQUEST' });
+    editDef.cost = { unit: 'credits' };
+    await assert.rejects(service.textToLayers({ active: true, kind: 'guest', identified: true }, 'workflow', { ...textRequest, maxUsd: 1 }), { code: 'FORBIDDEN_FOR_ROLE' });
+    delete editDef.cost;
+    const params = workflow.graph.nodes[0].params;
+    params.assets = Array.from({ length: 64 }, () => storedAsset);
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: 1 }), { code: 'INVALID_REQUEST' });
+    params.assets = [storedAsset];
+    assert.equal(detectCalls.length, 0, 'all validation precedes detection');
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate }), { code: 'COMPOSER_NO_TEXT' });
+    assert.equal(detectCalls.length, 1);
+    assert.equal(removeCalls.length, 0, 'no text must not invoke NB3');
+    const detectedText = { text: 'Hello', box: { x: 0.25, y: 0.1, w: 0.5, h: 0.2 }, color: '#112233', line_height: 0.1,
+      align: 'left', weight: 600, uppercase: false, style: 'sans', font_guess: '' };
+    detection = { texts: [detectedText], costUsd: 0.01 };
+    const profile = { fonts: [{ family: 'Brand Headline', role: 'heading', weights: '700', asset: { branding: 'brand', file: 'headline.ttf' } }] };
+    workflow.graph.edges = [{ id: 'brand-edge', from: { node: 'brand', port: 'brand' }, to: { node: 'composer', port: 'brand' } }];
+    results = { nodes: { brand: { selected: { entry: 'selected', variant: 1 }, history: [{ id: 'selected', variants: [{}, { brand: { type: 'text', value: JSON.stringify(profile) } }] }] } } };
+    const textBefore = JSON.stringify(workflow);
+    const textAnswer = await service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate });
+    assert.equal(JSON.stringify(workflow), textBefore);
+    assert.equal(saves.length, 1, 'the editor only receives a patch');
+    assert.equal(textAnswer.costUsd, 0.05);
+    assert.equal(textAnswer.estimateUsd, textEstimate);
+    assert.deepEqual(textAnswer.cleaned, { asset: 0 });
+    assert.equal(textAnswer.newAssets[0].assetId, 'cleaned');
+    assert.deepEqual(textAnswer.params.assets, [storedAsset, textAnswer.newAssets[0]]);
+    assert.deepEqual(textAnswer.imageSize, { width: 200, height: 100 });
+    assert.equal(textAnswer.texts[0].font, 'Brand Headline');
+    assert.equal(textAnswer.texts[0].weight, 700);
+    assert.equal(textAnswer.params.layers.layers[0].hidden, true);
+    assert.equal(textAnswer.params.layers.layers[1].asset, 1);
+    assert.equal(textAnswer.params.layers.layers[2].type, 'text');
+    assert.equal(textAnswer.params.layers.layers[3].id, 'caption');
+    assert.deepEqual(textAnswer.added, textAnswer.params.layers.layers.slice(1, 3).map((layer) => layer.id));
+    assert.deepEqual(removeCalls[0].args, { reference_asset_ids: ['source'], image_size: '2K' });
+    assert.equal(removeCalls[0].ctx.config.imageModel, gemini.NB3_MODEL);
+    assert.equal(detectCalls.at(-1).ctx.sessionId, 'session');
+    assert.match(detectCalls.at(-1).dataUrl, /^data:image\/png;base64,/);
+    const appliedText = await service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate, apply: true });
+    assert.equal(appliedText.rev, 8);
+    assert.equal(saves.length, 2);
+    assert.deepEqual(saves.at(-1).graph.nodes[0].params.layers, appliedText.params.layers);
+    active = { runId: 'running' };
+    const detectionCount = detectCalls.length;
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: 1, apply: true }), { code: 'RUN_ACTIVE' });
+    assert.equal(detectCalls.length, detectionCount);
+    active = null;
+    // Detection can consume more than its estimate: no second paid call without enough remaining approval.
+    detection.costUsd = 0.2;
+    const editCount = removeCalls.length;
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate }), (error) => {
+      assert.equal(error.code, 'COMPOSER_NEEDS_APPROVAL');
+      assert.ok(error.params.estimateUsd > textEstimate);
+      return true;
+    });
+    assert.equal(removeCalls.length, editCount);
+    detection.costUsd = 0.01;
+    // A wide cover image crops text outside its central half before any image edit.
+    params.layers.layers[0] = { ...original, x: 0, y: 0, w: 50, h: 100, fit: 'cover' };
+    detection.texts = [{ ...detectedText, box: { x: 0.02, y: 0.1, w: 0.1, h: 0.1 } }];
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: 1 }), { code: 'COMPOSER_NO_TEXT' });
+    assert.equal(removeCalls.length, editCount);
+    params.layers.layers[0] = original;
+    detection.texts = Array.from({ length: 20 }, () => detectedText);
+    params.layers.layers = [original, ...Array.from({ length: 20 }, (_, i) => ({ id: `text${i}`, type: 'text', text: 'Existing' }))];
+    await assert.rejects(service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: 1 }), { code: 'INVALID_REQUEST' });
+    assert.equal(removeCalls.length, editCount, 'layer capacity is checked before NB3');
+    // Agent access must enforce revision, ownership and idle state before delegating apply:true.
+    params.layers.layers = [original, overlay];
+    const forwarded = [];
+    const runService = require('../lib/nodes/run-service').createRunService({
+      store, registry: { get: () => null }, sessions: { isValidId: (id) => /^[A-Za-z0-9_-]+$/.test(id) },
+      engine: { activeRun: () => active, isBusy: () => Boolean(active) },
+      composer: { textInfo: (options) => service.textInfo(options), textToLayers: async (...args) => {
+        forwarded.push(args); return { nodeId: 'composer', rev: 8 };
+      } }
+    });
+    assert.deepEqual(runService.composerTextInfo({ resolution: '2K' }), service.textInfo({ resolution: '2K' }));
+    await assert.rejects(runService.composerText(viewer, 'workflow', { ...textRequest, rev: 6 }), { code: 'REV_CONFLICT' });
+    await assert.rejects(runService.composerText(viewer, 'workflow', { ...textRequest, nodeId: 'missing' }), { code: 'NODE_NOT_FOUND' });
+    active = { runId: 'running' };
+    await assert.rejects(runService.composerText(viewer, 'workflow', textRequest), { code: 'RUN_ACTIVE' });
+    active = null;
+    assert.equal(forwarded.length, 0);
+    const runAnswer = await runService.composerText(viewer, 'workflow', { ...textRequest, rev: 7, maxUsd: 1 });
+    assert.deepEqual(runAnswer, { workflowId: 'workflow', nodeId: 'composer', rev: 8 });
+    assert.equal(forwarded[0][2].apply, true);
+    assert.equal(forwarded[0][2].rev, 7);
+    assert.equal(forwarded[0][2].maxUsd, 1);
     console.log('test-composer-service.js: ok');
   } finally {
     await fsp.rm(dir, { recursive: true, force: true });

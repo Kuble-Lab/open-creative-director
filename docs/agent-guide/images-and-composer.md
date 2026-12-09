@@ -22,4 +22,6 @@ Work with it as a person does in the editor:
 4. Draw the result with `run_workflow` mode node on the Composer (free) and read get_workflow_results.
 5. `composer_natural_finish` is the "Blend naturally" button: it adds (or reuses) an Edit image node with Nano Banana 3 and a prompt for a seamless, natural look after the Composer. It answers with a run_request: estimate_run, ask, run_workflow with max_usd. The app compares before and after with a slider; get_workflow_results has both images (the Composer and the edit).
 
+6. `composer_text_to_layers` turns image lettering into editable text layers above a cleaned image, keeping the original hidden and using connected brand fonts where possible. Call without "max_usd" for the estimate, ask the person, then call with "max_usd". Detection is charged even when no readable text is found; no image edit runs in that case.
+
 All Composer tools are refused while a run of the workflow is active; pass `rev` from get_composer to make sure nobody changed it meanwhile.
