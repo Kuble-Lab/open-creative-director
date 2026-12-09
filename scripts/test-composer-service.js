@@ -18,6 +18,7 @@ async function main() {
     let hasKey = true, hasOpenrouter = true;
     let detection = { texts: [], costUsd: 0.01 };
     const detectCalls = [], removeCalls = [];
+    const alphaIds = new Set(['foreground']);
     const textModule = require('../lib/composer-text');
     const { createComposerService, NATURAL_PROMPT } = loadTestModule(require.resolve('../lib/nodes/composer-service'), [], {
       '../gemini-images': { ...gemini, hasKey: () => hasKey },
@@ -54,7 +55,7 @@ async function main() {
       assetRefFromParam: (ref, sessionId) => { assert.equal(sessionId, 'session'); return ref; },
       valueFromAsset: async (sessionId, assetId) => {
         assetReads.push(assetId);
-        return { sessionId, assetId, file: `${assetId}.png`, url: `/assets/${assetId}.png`, type: 'image', ...(assetId === 'foreground' ? { alpha: true } : {}) };
+        return { sessionId, assetId, file: `${assetId}.png`, url: `/assets/${assetId}.png`, type: 'image', ...(alphaIds.has(assetId) ? { alpha: true } : {}) };
       },
       assetFilePath: (source) => { assert.equal(source.assetId, 'source'); return file; }
     };
@@ -238,6 +239,11 @@ async function main() {
     assert.equal(removeCalls[0].ctx.config.imageModel, gemini.NB3_MODEL);
     assert.equal(detectCalls.at(-1).ctx.sessionId, 'session');
     assert.match(detectCalls.at(-1).dataUrl, /^data:image\/png;base64,/);
+    // A transparent source (e.g. a layer made by a split) asks NB3 to keep its transparency (live bug 2026-12-09: black fill)
+    alphaIds.add('source');
+    await service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate });
+    alphaIds.delete('source');
+    assert.deepEqual(removeCalls.at(-1).args, { reference_asset_ids: ['source'], image_size: '2K', background: 'transparent' });
     const appliedText = await service.textToLayers(viewer, 'workflow', { ...textRequest, maxUsd: textEstimate, apply: true });
     assert.equal(appliedText.rev, 8);
     assert.equal(saves.length, 2);
