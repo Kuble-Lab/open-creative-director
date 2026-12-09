@@ -120,7 +120,7 @@ async function integration(iso) {
   for (const def of nodes.definitions.filter((d) => d.type.startsWith('fal.flux3max'))) assert.equal(def.available(), 'FAL_KEY is not set');
   process.env.FAL_KEY = 'fake-fal-key';
   const choice = await card();
-  assert.equal(choice.options.length, 8);
+  assert.equal(choice.options.length, 9);
   const option = choice.options.find((o) => o.id === spec.MODEL);
   assert.equal(option.name, spec.NAME);
   assert.equal(option.profileKey, 'flux3Max');
@@ -264,7 +264,7 @@ async function integration(iso) {
 
 async function main() {
   pureTests();
-  const iso = await createIsolatedApp({ active: false, env: { ADMIN_EMAILS: ADMIN, AUTH_WHOAMI_URL: 'http://unused.invalid' } });
+  const iso = await createIsolatedApp({ loadServer: false, active: false, env: { ADMIN_EMAILS: ADMIN, AUTH_WHOAMI_URL: 'http://unused.invalid' } });
   const originalFetch = global.fetch;
   global.fetch = async () => { throw new Error('Network forbidden in FLUX Max tests'); };
   try { await integration(iso); }

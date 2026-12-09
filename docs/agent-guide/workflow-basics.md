@@ -10,3 +10,12 @@ Build from a template, inspect the graph, agree costs and review the results.
 7. Inspect `get_workflow_results` with workflow_id (optional node_id, text_chars, history_limit). Check text and file links, retain asset_id for reuse, and give the person the links. History entries include entry_id. `get_workflow_costs` reports costs already incurred. For the clips of a cut (approval, feedback per clip, stale feedback) read the topic timeline-review. Only after the person's explicit yes may `delete_result_entry` remove a history entry using workflow_id, node_id, entry_id and confirm: true.
 
 No MCP tool deletes a whole workflow or influencer. Suno tools are read-only: `suno_status`, `suno_library`, `suno_audio`; they do not generate songs.
+
+## HappyWan / Black Falcon (Wan 4.0, fal)
+Find all four experimental nodes with `list_node_types` query `black falcon`, `happywan`, `happy wan` or `wan 4`; pass their type IDs in `types` for ports and params. Add/connect them with `edit_workflow`:
+- `fal.happy_wan_video`: text, optional start/end image; 2–45 s.
+- `fal.happy_wan_reference`: up to 50 image, 10 video and 10 audio references.
+- `fal.happy_wan_edit`: source video plus references; output follows source length.
+- `fal.happy_wan_extend`: source plus references; returns only the new piece (2–45 s).
+
+Resolution 480p/720p/1080p (default 720p), audio on, safety on; video/reference aspect ratios adaptive/21:9/16:9/4:3/1:1/3:4/9:16. List prices 0.05/0.10/0.20 USD per second of output PLUS input videos (720p, 5 s without input video = 0.50 USD); unknown input duration appears in unknown_price_steps. Input videos total at most 45 s, each 2–45 s, 24–60 fps, 90 MB. Audio total 45 s, each 2–45 s/15 MB. Edit/extend allow 9 additional video references. FAL_KEY is required; estimates do not start provider jobs. No paid live verification. MCP has no chat generate_video model-picker tool: use `estimate_run` and `run_workflow` on these nodes. The app chat picker caps output at 30 s and has no end-image argument.

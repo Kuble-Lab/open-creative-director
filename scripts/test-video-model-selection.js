@@ -709,7 +709,7 @@ async function run(iso) {
   assert.throws(() => settingsMod.setPreference('nope', true), /nicht erlaubt/);
   assert.throws(() => settingsMod.setPreference('askVideoModel', 'yes'), /true oder false/);
   assert.deepEqual(videoModels.requestRequirements({ prompt: 'x' }), {
-    duration: 5, mode: 'text_to_video', resolution: null, aspectRatio: '', imageReferences: 0, videoReferences: 0, audioReferences: 0, hasVideoInput: false
+    duration: 5, mode: 'text_to_video', resolution: null, aspectRatio: '', imageReferences: 0, videoReferences: 0, audioReferences: 0, hasVideoInput: false, hasFirstFrame: false, inputVideoSeconds: 0
   });
   assert.equal(videoModels.requestRequirements({ duration_seconds: 99 }).duration, 30);
   assert.equal(videoModels.requestRequirements({ first_frame_asset_id: 'img-001' }).mode, 'image_to_video');
