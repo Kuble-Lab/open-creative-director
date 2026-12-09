@@ -6,7 +6,7 @@
 // languages, the order and the prices of the gallery) is checked in test-nodes-templates.js; this test runs them. What is covered:
 //   - the two texts that must not drift: the figure Claudia (the default of the field "Figure") and the system prompt of the Suno song
 //     pack are the canon texts word for word; the prices in the descriptions are what the price tables of the planner say (a song of 60, 90
-//     and 120 seconds; step 1 costs about 1.5 USD a minute of song), and the music of the second template costs what it says
+//     and 120 seconds; step 1 costs about 2 USD a minute of song), and the music of the second template costs what it says
 //   - "Music video in the HUD style (your song)" through the real engine, with the real planner, the real cut, the real parallax node and
 //     the real render node (HUD page and finishing): doubles only for what costs money or needs the network (the times of the lyrics,
 //     the analysis of the song, the images, the lip sync, the video clips, the depth maps, the language model and the render node itself).
@@ -245,8 +245,8 @@ async function run(iso) {
     }
 
     // the prices of the descriptions are the prices of the planner at the settings of the templates (every unit that is not sung is a clip, at most
-    // 50 units): 6.3 USD a minute of song, 9.5 for 90 seconds, 12.5 for two minutes (WP52a: more lip sync and the thinking of the planner); step 1 (the
-    // character sheet, one picture per unit, the planner) about 1.5 USD a minute (1.6 for 60 s, 1.3 for 120 s: the prompt of the planner is the same)
+    // 50 units): about 6.8 USD a minute of song, 10 for 90 seconds, 13.5 for two minutes. Since 2026-12-09 the NB3
+    // estimate includes a thinking surcharge; step 1 (sheet, pictures, planner) is about 2 USD a minute (2.1 at 60 s, 1.8 at 120 s).
     const prices = hudNodes.hudPrices('anthropic/claude-fable-5.2');
     const system = hudPlan.systemPrompt({ theme: 'hud', hudLanguage: 'en', needShort: false });
     const priced = (seconds, seed) => {
@@ -260,32 +260,32 @@ async function run(iso) {
       const params = nodeOf(resolved(name, 'en'), 'n4').params;
       assert.deepEqual([params.motion_share, params.max_units], [1, 50], `${name}: every unit moves, at most 50 units (the defaults of the planner)`);
     }
-    for (const [seconds, seed, low, high] of [[60, 3, 6.0, 6.6], [90, 3, 9.0, 9.6], [90, 7, 9.0, 9.6], [120, 3, 12.2, 12.8], [120, 7, 12.2, 12.8]]) {
+    for (const [seconds, seed, low, high] of [[60, 3, 6.6, 7.1], [90, 3, 9.8, 10.4], [90, 7, 9.8, 10.4], [120, 3, 13.0, 13.7], [120, 7, 13.0, 13.7]]) {
       const { cost, stepOne } = priced(seconds, seed);
       assert.ok(cost.total >= low && cost.total <= high, `${seconds} s (seed ${seed}) cost ${cost.total}, the descriptions say between ${low} and ${high}`);
       assert.equal(cost.parts.depth, 0, `${seconds} s: no still, no depth map`);
-      near(cost.total / (seconds / 60), 6.3, 0.3, `${seconds} s: about 6.3 USD a minute`);
-      near(stepOne / (seconds / 60), 1.6, 0.3, `${seconds} s: step 1 costs about 1.5 USD a minute`);
+      near(cost.total / (seconds / 60), 6.8, 0.3, `${seconds} s: about 6.8 USD a minute`);
+      near(stepOne / (seconds / 60), 2, 0.3, `${seconds} s: step 1 costs about 2 USD a minute`);
     }
-    // the music of the second template: 90 seconds at 0.20 USD a minute, about 10 USD in all with the film
+    // the music of the second template: 90 seconds at 0.20 USD a minute, about 10.5 USD in all with the film
     {
       const music = iso.load('lib/tools').musicEstimateUsd(90 * 1000);
       near(music, 0.3, 1e-9, '90 seconds of music cost 0.30 USD');
       assert.equal(nodeOf(eleven, 'n28').params.length, 90, 'the song is 90 seconds by default');
       for (const seed of [3, 7, 11]) {
         const { cost, stepOne } = priced(90, seed);
-        assert.ok(cost.total + music > 9.3 && cost.total + music < 10.1, `film and music (seed ${seed}): ${cost.total + music}, the descriptions say about 9`);
-        // step 1 of this template holds the song too: about 1.6 USD a minute of song
-        near((stepOne + music) / 1.5, 1.6, 0.15, `step 1 with the song (seed ${seed}) is about 1.6 USD a minute`);
+        assert.ok(cost.total + music > 10.0 && cost.total + music < 10.7, `film and music (seed ${seed}): ${cost.total + music}, the descriptions say about 10.5`);
+        // step 1 of this template holds the song too: about 2.1 USD a minute of song
+        near((stepOne + music) / 1.5, 2.1, 0.15, `step 1 with the song (seed ${seed}) is about 2.1 USD a minute`);
       }
     }
     for (const lang of ['en', 'de', 'es']) {
       const a = resolved('music-video-hud', lang).description;
       const b = resolved('music-video-hud-elevenlabs', lang).description;
       const rx = (en, de, es) => (lang === 'en' ? en : lang === 'de' ? de : es);
-      assert.match(a, rx(/6\.3 US dollars per minute of song/, /6\.3 US-Dollar pro Minute Song/, /6,3 dólares por minuto de canción/), `${lang}: A names the price per minute`);
-      assert.match(b, rx(/6\.3 US dollars per minute of song/, /6\.3 US-Dollar pro Minute Song/, /6,3 dólares por minuto de canción/), `${lang}: B names the price per minute`);
-      assert.match(b, rx(/about 10 US dollars in all/, /zusammen etwa 10 US-Dollar/, /unos 10 dólares en total/), `${lang}: B names the price with the music`);
+      assert.match(a, rx(/6\.8 US dollars per minute of song/, /6\.8 US-Dollar pro Minute Song/, /6,8 dólares por minuto de canción/), `${lang}: A names the price per minute`);
+      assert.match(b, rx(/6\.8 US dollars per minute of song/, /6\.8 US-Dollar pro Minute Song/, /6,8 dólares por minuto de canción/), `${lang}: B names the price per minute`);
+      assert.match(b, rx(/about 10\.5 US dollars in all/, /zusammen etwa 10\.5 US-Dollar/, /unos 10,5 dólares en total/), `${lang}: B names the price with the music`);
       assert.match(b, rx(/0\.20 US dollars per minute/, /0\.20 US-Dollar pro Minute/, /0,20 dólares por minuto/), `${lang}: B names the price of the music`);
       assert.match(b, rx(/90 seconds/, /90 Sekunden/, /90 segundos/), `${lang}: B names the default length`);
       for (const text of [a, b]) {
@@ -318,7 +318,7 @@ async function run(iso) {
         return found[0];
       };
       const kept = [
-        sentence(rx(/About 6\.3 US dollars per minute of song according to the planner \([^)]*\)\./, /Rund 6\.3 US-Dollar pro Minute Song laut Planer \([^)]*\)\./, /Unos 6,3 dólares por minuto de canción según el planificador \([^)]*\)\./)),
+        sentence(rx(/About 6\.8 US dollars per minute of song according to the planner \([^)]*\)\./, /Rund 6\.8 US-Dollar pro Minute Song laut Planer \([^)]*\)\./, /Unos 6,8 dólares por minuto de canción según el planificador \([^)]*\)\./)),
         sentence(rx(/Before each start [^.]*confirm\./, /Vor jedem Start [^.]*berechnet\./, /Antes de cada inicio [^.]*confirmes\./)),
         sentence(rx(/The end card [^.]*figure\./, /Die Endkarte [^.]*Credit\./, /La tarjeta final [^.]*figura\./)),
         sentence(rx(/Step 1 makes the board[^;]*; you approve them before step 2 makes the expensive rest\./, /Schritt 1 macht das Board[^;]*; du gibst sie frei, bevor Schritt 2 den teuren Rest macht\./, /El paso 1 crea el tablero[^;]*; tú los apruebas antes de que el paso 2 haga el resto, que es lo caro\./)).replace(/(Step|step|Schritt|paso) ([12])\b/g, (_match, word, number) => `${word} ${Number(number) + 1}`)
