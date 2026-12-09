@@ -1646,7 +1646,7 @@ async function testPrice() {
   {
     const real = hudNode.hudPrices(hudNode.HUD_DEFAULT_MODEL);
     assert.equal(real.image, imageModels.estimateUsd(hudNode.PLATE_IMAGE_MODEL));
-    assert.equal(real.image, 0.034, 'Nano Banana 2.1, per image (OpenRouter list price)');
+    assert.equal(real.image, 0.058, 'Nano Banana 3, per image including medium thinking');
     assert.equal(real.lipsync(5), 0.4, '0.08 USD per second of lip sync');
     assert.equal(real.lipsync(10), 0.8);
     assert.equal(real.lipsync(20), 1.92, 'above 15 s the price is 1.2 times higher');
@@ -1690,7 +1690,8 @@ async function testPrice() {
     }
     {
       const { rows, average } = priced({});
-      assert.ok(average >= 3.9 && average <= 4.5, `${average.toFixed(2)} USD per minute of song at a share of motion of 0.3`);
+      // NB3 medium thinking adds 0.024 USD to every sheet and plate.
+      assert.ok(average >= 4.3 && average <= 4.8, `${average.toFixed(2)} USD per minute of song at a share of motion of 0.3`);
       assert.match(def.description, /about 4\.1 USD per minute at 0\.3/);
       // there the lip sync is the biggest part
       for (const row of rows) assert.ok(row.cost.parts.lipsync > row.cost.parts.plates && row.cost.parts.lipsync > row.cost.parts.clips, `${row.name}: ${JSON.stringify(row.cost.parts)}`);
@@ -2308,8 +2309,8 @@ async function testNode() {
       assert.equal(out.brief.value, fullBrief('A made-up film about a light that stays on'), 'the output "brief" is the idea that was given');
       assert.ok(!ctx.logs.some((line) => /^The brief \(output/.test(line)), 'no brief was written');
       // the price of the film on the board is the one of the table, and the log says what was made
-      assert.match(out.board.value, /^NUMBERS .* estimate 3\.73 USD$/m);
-      assert.ok(ctx.logs.some((line) => new RegExp(`^${stats.units} units \\(${stats.sung} sung, ${stats.story} story, ${stats.still} still\\), ${stats.cuts} cuts \\([\\d.]+/min\\), 60 s, \\d+ graphics for ${grid.lines.length} lines, 1 answer of the model, the film costs about 3\\.73 USD$`).test(line)), ctx.logs.join(' | '));
+      assert.match(out.board.value, /^NUMBERS .* estimate 4\.24 USD$/m);
+      assert.ok(ctx.logs.some((line) => new RegExp(`^${stats.units} units \\(${stats.sung} sung, ${stats.story} story, ${stats.still} still\\), ${stats.cuts} cuts \\([\\d.]+/min\\), 60 s, \\d+ graphics for ${grid.lines.length} lines, 1 answer of the model, the film costs about 4\\.24 USD$`).test(line)), ctx.logs.join(' | '));
       assert.ok(!ctx.logs.some((line) => /plain|corrected|no place/.test(line)), 'a clean run says nothing about repairs');
       assert.deepEqual(await scratchLeft(), [], 'no scratch folder is left');
     }
@@ -2449,11 +2450,11 @@ async function testNode() {
       assert.equal(out.sheet_refs, undefined, 'empty connected input without official images stays empty');
       // the price of the sheet on the board: one image and its three references (the estimate of the whole film)
       const prices = hudNode.hudPrices('anthropic/claude-opus-5.5', 3);
-      near(prices.sheet, 0.034 + 3 * 0.00084, 1e-9, 'Nano Banana 2.1: 0.034 USD an image, 0.00084 USD a reference image');
+      near(prices.sheet, 0.058 + 3 * 0.00084, 1e-9, 'Nano Banana 3: 0.058 USD including thinking, 0.00084 USD a reference image');
       assert.equal(hudNode.hudPrices('anthropic/claude-opus-5.5').sheet, undefined, 'without references the price of before');
       const costWith = hudPlan.estimateCost({ grid, settings: grid.settings, prices });
       const costWithout = hudPlan.estimateCost({ grid, settings: grid.settings, prices: hudNode.hudPrices('anthropic/claude-opus-5.5') });
-      assert.deepEqual([costWithout.parts.sheet, costWith.parts.sheet], [0.034, 0.0365]);
+      assert.deepEqual([costWithout.parts.sheet, costWith.parts.sheet], [0.058, 0.0605]);
       assert.deepEqual(await scratchLeft(), []);
     }
 
