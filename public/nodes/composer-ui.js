@@ -110,6 +110,9 @@
       assets: Array.isArray(params.assets) ? clone(params.assets) : []
     };
     let splitting = false;
+    // the pixels of the images for the alpha hit test (see alphaMap), read once per file
+    const HIT_EDGE = 512;
+    const alphaMaps = new Map(); // url -> { width, height, natural, data } | null | 'loading'
     let sources = readSources();
     let selected = null;
     let zoom = 1;
@@ -346,6 +349,7 @@
       if (layer.type === 'image') {
         node.style.height = `${box.h}px`;
         const { entry, url } = imageSource(layer);
+        if (url) alphaMap(url); // read the pixels for the alpha hit test ahead of the first click
         const radius = (layer.radius / 100) * Math.min(box.w, box.h);
         let img = node.querySelector('img');
         let holder = node.querySelector('.nv-cmp-placeholder');
@@ -561,8 +565,6 @@
 
     // The pixels of an image, small (at most HIT_EDGE on the long side), for the alpha under the pointer. null while it is not read or
     // cannot be read (another origin): the box counts then.
-    const HIT_EDGE = 512;
-    const alphaMaps = new Map(); // url -> { width, height, data } | null | 'loading'
     function alphaMap(url) {
       if (!url) return null;
       const known = alphaMaps.get(url);
