@@ -1759,8 +1759,19 @@
       const variant = selectedVariant(S().results, nodeId);
       const shown = previewItems(variant, outputOrder(node), hiddenPorts(node), def && def.category === 'output');
       const list = [];
-      for (const item of shown) for (const leaf of flattenValues(item.value)) list.push({ value: leaf, label: ui.portLabel(item.port) });
+      // an edited image is compared with the image it came from (before / after slider of the viewer)
+      const before = node.type === 'image.edit' ? firstInputImage(nodeId) : null;
+      for (const item of shown) {
+        for (const leaf of flattenValues(item.value)) list.push({ value: leaf, label: ui.portLabel(item.port), ...(before && leaf && leaf.type === 'image' ? { before } : {}) });
+      }
       return list.filter((item) => OCD.preview.isViewable(item.value));
+    }
+
+    // The first image at the input "images" of a node (its selected result, or the file of an image input)
+    function firstInputImage(nodeId) {
+      const images = composerSources(nodeId).images;
+      const first = images.find((entry) => entry.value && entry.value.type === 'image' && entry.value.url);
+      return first ? first.value : null;
     }
 
     function openResult(nodeId, index = 0) {
@@ -1847,7 +1858,10 @@
           const label = titleOf(edge.from.node);
           const items = value && value.type === 'list' && Array.isArray(value.items) ? value.items : [value];
           for (const item of items) {
-            if (kind === 'image') out.push({ value: item && item.type === 'image' && item.url ? item : null, label });
+            // a layer of "Split into layers" brings its own name and where it sat in the whole image (box, percent)
+            const own = item && typeof item.label === 'string' && item.label.trim() ? item.label.trim() : '';
+            const box = item && item.box && typeof item.box === 'object' ? item.box : null;
+            if (kind === 'image') out.push({ value: item && item.type === 'image' && item.url ? item : null, label: own || label, ...(box ? { box } : {}) });
             else out.push({ text: item && item.type === 'text' && typeof item.value === 'string' ? item.value : null, label });
           }
         }

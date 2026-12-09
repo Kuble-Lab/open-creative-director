@@ -6,10 +6,16 @@
 // param `layers` (public/nodes/composer-model.js) of the node, so a run, a template or the agent access makes the same picture; the
 // server draws it (lib/composer-render.js) with the same fonts, wrap and line positions as this stage.
 //
-// OCDNodes.composer.open({ nodeId, getNode, sources, commit, label }) opens it over the node view:
+// OCDNodes.composer.open({ nodeId, getNode, sources, commit, label, workflowId, flush, naturalFinish }) opens it over the node view:
 //   getNode()   the node as it is in the graph now ({ id, params })
-//   sources()   what is connected: { images: [{ value, label }], texts: [{ text, label }], brand: profile | null }
+//   sources()   what is connected: { images: [{ value, label, box? }], texts: [{ text, label }], brand: profile | null }
 //   commit(patch)  writes params of the node (one step of the undo of the node view)
+//   workflowId()   the workflow, for "Split into layers" (a paid call of the server, lib/nodes/composer-service.js)
+//   flush()     saves the graph now (the server reads the layer it splits)
+//   naturalFinish()  "Blend naturally": closes the editor, puts the Edit image node after the Composer and runs it (main.js)
+//
+// "Split into layers" stores the files of the parts with the node (param `assets`); a layer with `asset` shows such a file. A click
+// on a stage goes through transparent pixels of an image to the layer below (alpha hit test).
 (function (global) {
   const OCD = (global.OCDNodes = global.OCDNodes || {});
   const ui = OCD.ui;
@@ -88,7 +94,7 @@
     return openEditor;
   }
 
-  function createEditor({ nodeId, getNode, sources: getSources, commit, label }) {
+  function createEditor({ nodeId, getNode, sources: getSources, commit, label, workflowId, flush, naturalFinish }) {
     const startNode = getNode();
     if (!startNode) return null;
     const params = startNode.params || {};
@@ -99,8 +105,11 @@
       width: Number(params.width) || 1080,
       height: Number(params.height) || 1080,
       transparent: params.transparent === true,
-      background: model.hexColor(params.background) || '#ffffff'
+      background: model.hexColor(params.background) || '#ffffff',
+      // the files the node keeps itself (parts of "Split into layers"); a layer with `asset` shows one of them
+      assets: Array.isArray(params.assets) ? clone(params.assets) : []
     };
+    let splitting = false;
     let sources = readSources();
     let selected = null;
     let zoom = 1;
@@ -138,6 +147,14 @@
     const zoomIn = toolButton('plus', T('nodes.composer.zoomIn'), () => setZoom(stepZoom(1)));
     const done = el('button', { type: 'button', class: 'nv-btn nv-btn-primary nv-cmp-done' }, el('span', { text: T('nodes.composer.done') }));
     done.addEventListener('click', () => close());
+    // "Blend naturally": the result of the Composer through Nano Banana 3 (an Edit image node after it, run as usual with the cost question)
+    const blend = el('button', { type: 'button', class: 'nv-btn nv-cmp-blend', title: T('nodes.composer.blend.title') }, icon('sparkles', 14), el('span', { text: T('nodes.composer.blend') }));
+    blend.addEventListener('click', () => {
+      if (typeof naturalFinish !== 'function' || splitting) return;
+      close();
+      naturalFinish();
+    });
+    if (typeof naturalFinish !== 'function') blend.classList.add('hidden');
     const top = el(
       'header',
       { class: 'nv-cmp-top' },
@@ -147,6 +164,7 @@
       el('div', { class: 'nv-cmp-spacer' }),
       el('div', { class: 'nv-cmp-group' }, undoBtn, redoBtn),
       el('div', { class: 'nv-cmp-group' }, zoomOut, zoomLabel, zoomIn),
+      blend,
       done
     );
 
@@ -196,6 +214,7 @@
       const now = { ...doc, layers: { layers: withTextHeights(doc.layers) } };
       if (!previous || JSON.stringify(previous.layers) !== JSON.stringify(doc.layers)) patch.layers = now.layers;
       for (const key of CANVAS_PARAMS) if (!previous || previous[key] !== doc[key]) patch[key] = doc[key];
+      if (!previous || JSON.stringify(previous.assets || []) !== JSON.stringify(doc.assets)) patch.assets = clone(doc.assets);
       if (Object.keys(patch).length) commit(patch);
     }
     // a text box keeps the height of its lines in the saved layers (agents and the list read it; the server measures again)
@@ -296,10 +315,16 @@
 
     const layerEls = new Map();
 
+    // What an image layer shows: a stored file of the node (asset) or the image at its input
     function imageSource(layer) {
+      if (layer.asset !== null && layer.asset !== undefined) {
+        const value = doc.assets[layer.asset];
+        const stored = value && typeof value.url === 'string' ? { value: { ...value, type: 'image' }, label: layer.name || T('nodes.composer.storedFile', { n: layer.asset + 1 }) } : null;
+        return { entry: stored, url: stored ? ui.mediaUrl(stored.value) : '', stored: true };
+      }
       const entry = sources.images[layer.input];
       const url = entry && entry.value && typeof entry.value.url === 'string' ? ui.mediaUrl(entry.value) : '';
-      return { entry, url };
+      return { entry, url, stored: false };
     }
 
     function drawLayer(layer) {
@@ -347,7 +372,7 @@
           holder.style.borderRadius = `${radius}px`;
           holder.append(
             icon('image', Math.max(16, Math.min(64, box.w / 6))),
-            el('span', { text: entry ? T('nodes.composer.imagePending', { n: layer.input + 1, name: entry.label || '' }) : T('nodes.composer.imageMissing', { n: layer.input + 1 }) })
+            el('span', { text: layer.asset !== null && layer.asset !== undefined ? T('nodes.composer.storedMissing', { n: layer.asset + 1 }) : entry ? T('nodes.composer.imagePending', { n: layer.input + 1, name: entry.label || '' }) : T('nodes.composer.imageMissing', { n: layer.input + 1 }) })
           );
         }
       } else if (layer.type === 'shape') {
@@ -532,13 +557,75 @@
       render();
     }
 
+    /* ----- alpha hit test ----- */
+
+    // The pixels of an image, small (at most HIT_EDGE on the long side), for the alpha under the pointer. null while it is not read or
+    // cannot be read (another origin): the box counts then.
+    const HIT_EDGE = 512;
+    const alphaMaps = new Map(); // url -> { width, height, data } | null | 'loading'
+    function alphaMap(url) {
+      if (!url) return null;
+      const known = alphaMaps.get(url);
+      if (known !== undefined) return known === 'loading' ? null : known;
+      alphaMaps.set(url, 'loading');
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, HIT_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+          const width = Math.max(1, Math.round(img.naturalWidth * scale));
+          const height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const surface = document.createElement('canvas');
+          surface.width = width;
+          surface.height = height;
+          const context = surface.getContext('2d', { willReadFrequently: true });
+          context.drawImage(img, 0, 0, width, height);
+          alphaMaps.set(url, { width, height, natural: { width: img.naturalWidth, height: img.naturalHeight }, data: context.getImageData(0, 0, width, height).data });
+        } catch (_) {
+          alphaMaps.set(url, null);
+        }
+      };
+      img.onerror = () => alphaMaps.set(url, null);
+      img.src = url;
+      return null;
+    }
+    // Does the layer show something at this point of the stage? Texts and shapes: their box. Images: the alpha of the pixel there.
+    function showsAt(layer, point) {
+      if (layer.type !== 'image') return true;
+      const { url } = imageSource(layer);
+      const map = alphaMap(url);
+      if (!map) return true;
+      const at = model.imagePoint(layer, canvas(), map.natural, point);
+      if (!at) return false;
+      const x = Math.min(map.width - 1, Math.floor(at.u * map.width));
+      const y = Math.min(map.height - 1, Math.floor(at.v * map.height));
+      return map.data[(y * map.width + x) * 4 + 3] > 16;
+    }
+    // The layer a click means: of the layers whose element is under the pointer (topmost first), the first that shows something
+    // there. A locked one stops the search (nothing is chosen), as before.
+    function hitLayer(event) {
+      const point = stagePoint(event);
+      const under = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(event.clientX, event.clientY) : [event.target];
+      const seen = new Set();
+      for (const element of under) {
+        const node = element && element.closest ? element.closest('.nv-cmp-layer') : null;
+        if (!node || !stage.contains(node) || seen.has(node.dataset.id)) continue;
+        seen.add(node.dataset.id);
+        const layer = layerById(node.dataset.id);
+        if (!layer || layer.hidden) continue;
+        if (!showsAt(layer, point)) continue;
+        return layer;
+      }
+      return null;
+    }
+
     stage.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       const target = event.target.closest('.nv-cmp-layer');
       if (editingText && target && target.dataset.id === editingText) return;
       if (editingText) finishTextEdit();
-      // a click goes to the topmost unlocked layer under the pointer
-      const hit = target ? layerById(target.dataset.id) : null;
+      // a click goes to the topmost layer under the pointer that shows something there (transparent pixels of an image let it through)
+      const hit = target ? hitLayer(event) : null;
       if (!hit || hit.locked) {
         select(null);
         return;
@@ -1395,11 +1482,20 @@
 
     function imageProps(layer) {
       const out = [];
-      const options = sources.images.map((entry, index) => ({ value: String(index), label: `${index + 1} · ${entry.label || T('nodes.composer.image')}` }));
-      if (layer.input >= sources.images.length) options.push({ value: String(layer.input), label: T('nodes.composer.imageMissing', { n: layer.input + 1 }) });
       const fields = el('div', { class: 'nv-cmp-grid' });
-      fields.append(selectField(T('nodes.composer.source'), options, String(layer.input), (value) => updateLayer(layer.id, { input: Number(value) })));
-      out.push(section(T('nodes.composer.image'), fields));
+      if (layer.asset !== null && layer.asset !== undefined) {
+        // a part of "Split into layers": the file is kept by the node
+        fields.append(el('p', { class: 'nv-hint', text: T('nodes.composer.storedHint') }));
+      } else {
+        const options = sources.images.map((entry, index) => ({ value: String(index), label: `${index + 1} · ${entry.label || T('nodes.composer.image')}` }));
+        if (layer.input >= sources.images.length) options.push({ value: String(layer.input), label: T('nodes.composer.imageMissing', { n: layer.input + 1 }) });
+        fields.append(selectField(T('nodes.composer.source'), options, String(layer.input), (value) => updateLayer(layer.id, { input: Number(value) })));
+      }
+      const { url } = imageSource(layer);
+      const splitBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-cmp-split', title: T('nodes.composer.split.title') }, icon('layers', 14), el('span', { text: T('nodes.composer.split') }));
+      splitBtn.disabled = !url || splitting || typeof workflowId !== 'function';
+      splitBtn.addEventListener('click', () => splitLayer(layer.id));
+      out.push(section(T('nodes.composer.image'), fields, splitBtn));
       out.push(
         section(
           T('nodes.composer.fit'),
@@ -1648,6 +1744,99 @@
       else layout();
     };
     global.addEventListener('resize', onResize);
+
+    /* ----- Split into layers (paid, at Google) ----- */
+
+    const lang = () => (['de', 'en', 'es'].includes(global.getLang && global.getLang()) ? global.getLang() : 'en');
+    const money = (value) => (global.OCAccess && global.OCAccess.formatUsd ? global.OCAccess.formatUsd(value) : `$${Number(value || 0).toFixed(2)}`);
+
+    // The question before the paid call: how many layers, the resolution, an optional hint, and the price. Resolves with the options or null.
+    async function askSplit() {
+      const id = workflowId();
+      const count = el('select', { class: 'nv-input' });
+      for (const value of ['auto', '3', '4', '5', '6']) count.append(el('option', { value, text: value === 'auto' ? T('nodes.composer.split.auto') : value }));
+      const size = el('select', { class: 'nv-input' });
+      for (const value of ['1K', '2K', '4K']) size.append(el('option', { value, text: value }));
+      const hintInput = el('input', { class: 'nv-input', type: 'text', maxlength: '300', placeholder: T('nodes.composer.split.hintPlaceholder') });
+      const price = el('p', { class: 'nv-field-hint', text: '…' });
+      let estimate = null;
+      let available = true;
+      const refresh = async () => {
+        try {
+          const info = await OCD.api.composerSplitInfo(id, nodeId, { layers: count.value, resolution: size.value });
+          estimate = info.estimateUsd;
+          available = info.available;
+          price.textContent = available === true ? T('nodes.composer.split.price', { amount: money(estimate) }) : String(available);
+        } catch (err) {
+          estimate = null;
+          price.textContent = err.message;
+        }
+      };
+      count.addEventListener('change', refresh);
+      size.addEventListener('change', refresh);
+      hintInput.addEventListener('keydown', (event) => event.stopPropagation());
+      const body = el(
+        'div',
+        { class: 'nv-dialog-field nv-cmp-split-form' },
+        el('label', { class: 'nv-field' }, el('span', { text: T('nodes.composer.split.count') }), count),
+        el('label', { class: 'nv-field' }, el('span', { text: T('nodes.composer.split.resolution') }), size),
+        el('label', { class: 'nv-field' }, el('span', { text: T('nodes.composer.split.hint') }), hintInput),
+        price
+      );
+      await refresh();
+      const answer = await ui.dialog({
+        title: T('nodes.composer.split.dialogTitle'),
+        message: T('nodes.composer.split.message'),
+        body,
+        width: 440,
+        buttons: [
+          { label: T('nodes.common.cancel'), value: false, cancel: true },
+          { label: T('nodes.composer.split.confirm'), value: true, primary: true, enter: false, onClick: () => estimate !== null && available === true }
+        ]
+      });
+      return answer ? { layers: count.value, resolution: size.value, prompt: hintInput.value.trim(), maxUsd: estimate } : null;
+    }
+
+    async function splitLayer(layerId) {
+      const layer = layerById(layerId);
+      if (!layer || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
+      const options = await askSplit();
+      if (!options || !root.isConnected) return;
+      splitting = true;
+      root.classList.add('is-busy');
+      showHint(T('nodes.composer.split.busy'));
+      paintProps(true);
+      try {
+        // the server reads the layer (its box and fit) from the saved graph
+        if (typeof flush === 'function') await flush();
+        const { entry, stored } = imageSource(layer);
+        const assetId = !stored && entry && entry.value && typeof entry.value.assetId === 'string' ? entry.value.assetId : undefined;
+        const answer = await OCD.api.composerSplit(workflowId(), nodeId, { layerId, assetId, ...options, lang: lang() });
+        if (!root.isConnected) return;
+        change(() => {
+          const now = layerById(layerId);
+          if (!now) return;
+          const base = doc.assets.length;
+          doc.assets = [...doc.assets, ...answer.newAssets];
+          const parts = answer.parts.map((part) => ({ ...part, asset: base + part.asset }));
+          const fresh = model.splitIntoLayers(now, canvas(), answer.imageSize, parts, doc.layers);
+          doc.layers = model.replaceWithSplit(doc.layers, now.id, fresh);
+          selected = fresh.length ? fresh[fresh.length - 1].id : selected;
+        });
+        paintProps(true);
+        ui.toast(T('nodes.composer.split.done', { count: answer.parts.length, amount: money(answer.costUsd) }));
+        if (global.OCAccess && global.OCAccess.me && global.OCAccess.me().restricted) global.OCAccess.refreshMe().catch(() => {});
+      } catch (err) {
+        ui.toast((global.OCAccess && global.OCAccess.accountRuleMessage && global.OCAccess.accountRuleMessage(err.body)) || err.message, { kind: 'warn' });
+      } finally {
+        splitting = false;
+        root.classList.remove('is-busy');
+        if (root.isConnected) {
+          showHint('');
+          paintProps(true);
+        }
+      }
+    }
 
     /* ----- the whole ----- */
 

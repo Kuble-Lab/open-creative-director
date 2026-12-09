@@ -250,7 +250,8 @@
     'text-left': 'M4 6h16M4 10h10M4 14h16M4 18h10',
     'text-center': 'M4 6h16M7 10h10M4 14h16M7 18h10',
     'text-right': 'M4 6h16M10 10h10M4 14h16M10 18h10',
-    expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'
+    expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    sparkles: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z'
   };
 
   function icon(name, size = 16, className = '') {
@@ -1652,7 +1653,7 @@
     const ports = graphLib.portsFor(reg, node);
     const connectedPorts = new Set(connected.keys());
     const visible = def.params
-      .filter((param) => param.inline && graphLib.isVisible(param.showIf, node, def, connectedPorts))
+      .filter((param) => !param.internal && param.inline && graphLib.isVisible(param.showIf, node, def, connectedPorts))
       .map((param) => {
         const linked = ports.inputs.find((port) => port.param === param.id && connected.has(port.id));
         const ctxKind = param.accept === 'kind' ? `:${node.params?.kind || 'image'}` : '';
@@ -1829,7 +1830,7 @@
     const effective = graphLib.effectiveParams(def, node);
     const list = graphLib.portsFor(ctx.reg, node);
     for (const param of def.params) {
-      if (!param.inline || !graphLib.isVisible(param.showIf, node, def, connectedPorts)) continue;
+      if (param.internal || !param.inline || !graphLib.isVisible(param.showIf, node, def, connectedPorts)) continue;
       const linkedPort = list.inputs.find((port) => port.param === param.id && connected.has(port.id));
       const row = el('div', { class: `nv-param nv-param-${param.kind}` });
       if (linkedPort) {

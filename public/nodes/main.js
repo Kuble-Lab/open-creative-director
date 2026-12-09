@@ -43,8 +43,37 @@
       label: node.title || (def ? ui.typeLabel(def) : ''),
       getNode: () => graphLib.getNode(state.graph, nodeId),
       sources: () => runtime.runController.inspectorApi.composerSources(nodeId),
-      commit: (patch) => applyParams(nodeId, patch, { commit: true }, `p:${nodeId}:composer`)
+      commit: (patch) => applyParams(nodeId, patch, { commit: true }, `p:${nodeId}:composer`),
+      workflowId: () => (state.workflow ? state.workflow.id : null),
+      flush: () => flushSave(),
+      naturalFinish: () => naturalFinish(nodeId)
     });
+  }
+
+  // "Blend naturally" (Composer): the result of the Composer goes through Nano Banana 3 with a prompt for a seamless, natural look.
+  // An Edit image node after the Composer that has this prompt already is used again; otherwise one is added and connected. It
+  // runs as every node does (cost question, approval); its result view compares before and after.
+  function naturalFinish(nodeId) {
+    const node = graphLib.getNode(state.graph, nodeId);
+    const model = OCD.composerModel;
+    if (!node || !model || !state.reg || !state.reg.types.get('image.edit')) return;
+    const existing = state.graph.edges
+      .filter((edge) => edge.from.node === nodeId && edge.from.port === 'image' && edge.to.port === 'images')
+      .map((edge) => graphLib.getNode(state.graph, edge.to.node))
+      .find((entry) => entry && entry.type === 'image.edit' && model.isNaturalFinishPrompt(entry.params && entry.params.prompt));
+    let target = existing;
+    if (!target) {
+      const lang = ['de', 'en', 'es'].includes(currentLang()) ? currentLang() : 'en';
+      target = addNodeAt(
+        'image.edit',
+        { x: (node.x || 0) + 380, y: node.y || 0 },
+        { exact: true, params: { model: 'google/gemini-nano-banana-3', prompt: model.NATURAL_PROMPT }, anchor: { dir: 'out', node: nodeId, port: 'image' }, portType: 'image' }
+      );
+      if (!target) return;
+      renameNode(target.id, model.NATURAL_TITLE[lang] || model.NATURAL_TITLE.en);
+    }
+    selectNodeById(target.id);
+    runtime.runController.runNode(target.id);
   }
 
   /* ---------- the timeline review ---------- */

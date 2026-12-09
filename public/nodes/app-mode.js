@@ -722,7 +722,7 @@
       if (!node) return;
       const def = reg.types.get(node.type);
       const param = def && def.params.find((item) => item.id === entry.param);
-      if (!param) return;
+      if (!param || param.internal) return;
       const connected = new Set(graphLib.incomingEdges(s.workflow.graph, node.id).map((edge) => edge.to.port));
       const ports = graphLib.portsFor(reg, node);
       const linked = ports.inputs.find((port) => port.param === param.id && connected.has(port.id));

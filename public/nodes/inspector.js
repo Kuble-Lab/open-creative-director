@@ -908,6 +908,7 @@
           return noteField;
         };
         for (const param of def.params) {
+          if (param.internal) continue;
           // Hidden by a connection only: no field. Hidden by the value of another param (the song text, a mode): the field is
           // built anyway and shown or hidden in place (applyGates), so that typing does not build the form again.
           const structural = graphLib.isVisible(param.showIf, node, def, connectedPorts, { ignoreParams: true });
@@ -1190,7 +1191,7 @@
         if (node) {
           const def = reg.types.get(node.type);
           const connected = graphLib.incomingEdges(ctx.graph, node.id).map((edge) => `${edge.to.port}<${edge.from.node}.${edge.from.port}`).sort();
-          const visible = def ? def.params.filter((p) => graphLib.isVisible(p.showIf, node, def, new Set(connected.map((c) => c.split('<')[0])), { ignoreParams: true })).map((p) => p.id) : [];
+          const visible = def ? def.params.filter((p) => !p.internal && graphLib.isVisible(p.showIf, node, def, new Set(connected.map((c) => c.split('<')[0])), { ignoreParams: true })).map((p) => p.id) : [];
           const model = def && def.params.some((p) => p.dynamic === DYNAMIC) ? node.params.model : '';
           const variant = def?.portVariants ? node.params[def.portVariants.param] : '';
           const titleOf = (id) => {

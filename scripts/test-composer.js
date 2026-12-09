@@ -17,7 +17,7 @@ const ffmpeg = require('../lib/ffmpeg');
 const store = require('../lib/store');
 const assets = require('../lib/nodes/assets');
 const nodesComposer = require('../lib/nodes/nodes-composer');
-const { registry, PARAM_KINDS } = require('../lib/nodes/registry');
+const { registry, PARAM_KINDS, createRegistry } = require('../lib/nodes/registry');
 const { createEditService } = require('../lib/nodes/edit-service');
 
 const execFileAsync = promisify(execFile);
@@ -29,6 +29,8 @@ function testModel() {
   assert.deepEqual(stacked.slice(1).map(({ input, x, y, w, h, fit, name }) => ({ input, x, y, w, h, fit, name })),
     ['background', 'text', 'subject'].map((name, input) => ({ input, x: 0, y: 0, w: 100, h: 100, fit: 'fill', name })));
   assert.equal(new Set(stacked.map((layer) => layer.id)).size, 4);
+  const cropped = model.fullStageImageLayers(existing, [{ name: 'crop', box: { x: 12, y: 25, w: 30, h: 40 } }]).at(-1);
+  assert.deepEqual([cropped.x, cropped.y, cropped.w, cropped.h, cropped.name], [12, 25, 30, 40, 'crop']);
   // The real Composer input collector flattens image[] without reordering list entries.
   const run = require('../public/nodes/run');
   const images = [0, 1, 2].map((n) => ({ type: 'image', url: `/layer-${n}.png` }));
@@ -67,6 +69,12 @@ function testModel() {
   assert.equal(image.input, model.LIMITS.images - 1);
   assert.equal(image.x, model.DEFAULTS.image.x);
   assert.equal(image.fit, 'cover');
+  assert.equal(image.asset, null);
+  assert.equal(model.LIMITS.assets, 64);
+  for (const asset of [null, undefined, '', 'bad', NaN, Infinity, {}]) assert.equal(model.normalizeLayer({ type: 'image', asset }).asset, null);
+  for (const [asset, expected] of [[0, 0], ['2', 2], [2.7, 3], [-2, 0], [100, 63]]) {
+    assert.equal(model.normalizeLayer({ type: 'image', asset }).asset, expected);
+  }
   assert.equal(text.color, model.DEFAULTS.text.color);
   assert.equal(text.weight, 100);
   assert.equal(text.rotation, -90);
@@ -125,6 +133,7 @@ function testModel() {
   assert.equal(moved.h, 25);
   assert.equal(moved.y + moved.h / 2, 50, 'the box keeps its centre');
   assert.equal(keptText.h, 10);
+  testImageGeometry();
 
   // fonts of the app
   const inter = model.bundledFont('inter tight');
@@ -148,6 +157,83 @@ function testModel() {
   assert.equal(model.parseProfile('not a profile'), null);
   testGradientModel();
   console.log('ok testModel');
+}
+
+function testImageGeometry() {
+  const canvas = { width: 1000, height: 500 };
+  const layer = model.newLayer('image', [], { x: 10, y: 20, w: 40, h: 40, fit: 'fill', input: 2, opacity: 0.6, radius: 10 });
+  const imageSize = { width: 400, height: 400 };
+  const box = { x: 100, y: 100, w: 400, h: 200 };
+  const contain = { ...layer, fit: 'contain' };
+  const cover = { ...layer, fit: 'cover' };
+  assert.deepEqual(model.imageRect(layer, canvas, imageSize), box);
+  assert.deepEqual(model.imageRect(contain, canvas, imageSize), { x: 200, y: 100, w: 200, h: 200 });
+  assert.deepEqual(model.imageRect(cover, canvas, imageSize), { x: 100, y: 0, w: 400, h: 400 });
+  for (const size of [undefined, null, {}, { width: 0, height: 2 }, { width: 2, height: -1 }, { width: Infinity, height: 2 }, { width: '4', height: 2 }]) {
+    assert.deepEqual(model.imageRect(cover, canvas, size), box);
+  }
+  for (const fit of ['fill', 'contain']) assert.deepEqual(model.visibleImageRect({ ...layer, fit }, canvas, imageSize), { x: 0, y: 0, w: 1, h: 1 });
+  assert.deepEqual(model.visibleImageRect(cover, canvas, imageSize), { x: 0, y: 0.25, w: 1, h: 0.5 });
+  assert.deepEqual(model.visibleImageRect(cover, canvas, { width: 800, height: 200 }), { x: 0.25, y: 0, w: 0.5, h: 1 });
+  assert.deepEqual(model.visibleImageRect(cover, canvas), { x: 0, y: 0, w: 1, h: 1 });
+
+  const parts = [
+    { asset: 0, name: 'left', rect: { x: 0, y: 0, w: 0.5, h: 1 } },
+    { asset: 1, name: 'right', rect: { x: 0.5, y: 0, w: 0.5, h: 1 } }
+  ];
+  const existing = [layer, model.newLayer('text', [layer])];
+  const snapshot = JSON.stringify({ layer, existing, parts });
+  const split = model.splitIntoLayers(layer, canvas, imageSize, parts, existing);
+  assert.deepEqual(split.map(({ x, y, w, h }) => ({ x, y, w, h })), [{ x: 10, y: 20, w: 20, h: 40 }, { x: 30, y: 20, w: 20, h: 40 }]);
+  assert.deepEqual(split.map((part) => [part.asset, part.name, part.fit, part.radius, part.opacity, part.input]), [[0, 'left', 'fill', 0, 0.6, 2], [1, 'right', 'fill', 0, 0.6, 2]]);
+  assert.equal(new Set([...existing, ...split].map((part) => part.id)).size, 4);
+  assert.equal(JSON.stringify({ layer, existing, parts }), snapshot, 'splitting leaves its inputs untouched');
+  const pointNear = (actual, expected) => {
+    assert.ok(Math.abs(actual.x - expected.x) < 0.01 && Math.abs(actual.y - expected.y) < 0.01, `${JSON.stringify(actual)} near ${JSON.stringify(expected)}`);
+  };
+  for (const rotation of [90, 37, -45]) {
+    const turned = model.splitIntoLayers({ ...layer, rotation }, canvas, imageSize, parts, existing);
+    const outer = model.corners(box, rotation);
+    const left = model.corners(model.boxPx(turned[0], canvas), rotation);
+    const right = model.corners(model.boxPx(turned[1], canvas), rotation);
+    pointNear(left[0], outer[0]); pointNear(left[3], outer[3]);
+    pointNear(right[1], outer[1]); pointNear(right[2], outer[2]);
+    pointNear(left[1], right[0]); pointNear(left[2], right[3]);
+    assert.ok(turned.every((part) => part.rotation === rotation));
+  }
+  const flipped = model.splitIntoLayers({ ...layer, flip_x: true, flip_y: true }, canvas, imageSize,
+    [{ asset: 4, name: '\t' + 'n'.repeat(70), rect: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } }], existing)[0];
+  assert.deepEqual([flipped.x, flipped.y, flipped.w, flipped.h, flipped.flip_x, flipped.flip_y], [34, 36, 12, 16, true, true]);
+  assert.equal(flipped.name, 'n'.repeat(model.LIMITS.nameChars));
+  for (const fitLayer of [contain, cover]) {
+    const [full] = model.splitIntoLayers(fitLayer, canvas, imageSize, [{ asset: 3, rect: { x: 0, y: 0, w: 1, h: 1 } }], existing);
+    assert.deepEqual(model.boxPx(full, canvas), model.imageRect(fitLayer, canvas, imageSize));
+  }
+  const invalid = [null, {}, { ...parts[0], asset: -1 }, { ...parts[0], asset: 64 }, { ...parts[0], asset: '1' },
+    { ...parts[0], rect: { x: -0.1, y: 0, w: 1, h: 1 } }, { ...parts[0], rect: { x: 0.5, y: 0, w: 1, h: 1 } },
+    { ...parts[0], rect: { x: 0, y: 0, w: 0, h: 1 } }, { ...parts[0], rect: { x: 0, y: NaN, w: 1, h: 1 } }];
+  assert.deepEqual(model.splitIntoLayers(layer, canvas, imageSize, invalid, existing), []);
+
+  const replaced = model.replaceWithSplit(existing, layer.id, split);
+  assert.equal(replaced[0].hidden, true);
+  assert.deepEqual(replaced.slice(1, 3), split);
+  assert.equal(replaced[3], existing[1]);
+  assert.equal(new Set(replaced.map((part) => part.id)).size, 4);
+  assert.equal(JSON.stringify({ layer, existing, parts }), snapshot, 'replacement leaves the old layer and list untouched');
+  const unknown = model.replaceWithSplit(existing, 'unknown', split);
+  assert.deepEqual(unknown, existing); assert.notEqual(unknown, existing);
+
+  assert.deepEqual(model.imagePoint(layer, canvas, imageSize, { x: 200, y: 150 }), { u: 0.25, v: 0.25 });
+  assert.deepEqual(model.imagePoint({ ...layer, flip_x: true, flip_y: true }, canvas, imageSize, { x: 200, y: 150 }), { u: 0.75, v: 0.75 });
+  assert.equal(model.imagePoint(layer, canvas, imageSize, { x: 99, y: 150 }), null);
+  assert.equal(model.imagePoint(contain, canvas, imageSize, { x: 150, y: 200 }), null);
+  assert.deepEqual(model.imagePoint(contain, canvas, imageSize, { x: 200, y: 200 }), { u: 0, v: 0.5 });
+  assert.deepEqual(model.imagePoint(cover, canvas, imageSize, { x: 100, y: 100 }), { u: 0, v: 0.25 });
+  assert.equal(model.imagePoint(cover, canvas, imageSize, { x: 300, y: 50 }), null, 'cover is clipped to the box');
+  const turnedPoint = model.imagePoint({ ...layer, rotation: 90 }, canvas, imageSize, { x: 350, y: 100 });
+  assert.ok(Math.abs(turnedPoint.u - 0.25) < 1e-9 && Math.abs(turnedPoint.v - 0.25) < 1e-9);
+  assert.equal(model.imagePoint({ ...layer, rotation: 90 }, canvas, imageSize, { x: 100, y: 100 }), null);
+  assert.equal(model.imagePoint(layer, canvas, imageSize, { x: NaN, y: 100 }), null);
 }
 
 function testGradientModel() {
@@ -265,6 +351,18 @@ async function testRender() {
   near(await pixelOf(clear.png, 2, 2), [0, 0, 0, 0]);
   near(await pixelOf(clear.png, 200, 100), [0, 0, 0, 255]);
 
+  // Stored file zero replaces input zero; a missing stored file never falls back to that input.
+  const storedLogs = [];
+  const storedLayer = model.normalizeLayer({ type: 'image', asset: 0, input: 0, x: 0, y: 0, w: 100, h: 100, fit: 'fill' });
+  const storedOptions = { canvas, transparent: true, layers: [storedLayer], fonts,
+    images: [{ href: 'invalid input' }], assetImages: [{ href: `data:image/png;base64,${red.toString('base64')}` }], log: (line) => storedLogs.push(line) };
+  const stored = composer.render(storedOptions);
+  near(await pixelOf(stored.png, 10, 50), [255, 0, 0, 255]);
+  near(await pixelOf(stored.png, 390, 50), [0, 0, 255, 255]);
+  const missing = composer.render({ ...storedOptions, layers: [{ ...storedLayer, asset: 1 }] });
+  near(await pixelOf(missing.png, 10, 50), [0, 0, 0, 0]);
+  assert.ok(storedLogs.some((line) => /shows stored file 2, which is missing/.test(line)));
+
   // text layout: weights change the width, wrapping makes more lines, letter spacing widens
   const textCanvas = { width: 1000, height: 1000 };
   const base = model.normalizeLayer({ type: 'text', text: 'Typografie', w: 100, size: 10, weight: 400 });
@@ -331,12 +429,23 @@ function testRegistry() {
   const def = registry.get('image.composer');
   assert.ok(def, 'image.composer is registered');
   assert.equal(def.cost.unit, 'local');
+  const assetParam = def.params.find((param) => param.id === 'assets');
+  assert.deepEqual(assetParam, { id: 'assets', kind: 'assets', accept: 'image', max: 64, default: [], internal: true });
+  assert.equal(registry.publicDescriptor(def).params.find((param) => param.id === 'assets').internal, true);
+  const localRegistry = createRegistry();
+  assert.throws(() => localRegistry.register({ ...def, params: [{ ...assetParam, internal: 'yes' }] }), /bad internal/);
   const params = registry.normalizeParams(def, { layers: '[{"type":"shape"}]', format: '9:16' });
   assert.equal(params.layers.layers.length, 1, 'the JSON text of layers is normalized');
   assert.equal(params.format, '9:16');
   const empty = def.validate(registry.normalizeParams(def, {}));
   assert.ok(empty.some((issue) => issue.code === 'composer_empty'));
   assert.equal(def.validate(params).length, 0);
+  assert.equal(def.validate(registry.normalizeParams(def, { layers: [{ type: 'image', asset: 63 }], assets: [] })).length, 0, 'missing stored files are logged only at runtime');
+  assert.deepEqual(params.assets, []);
+  const files = [{ sessionId: 's', assetId: 'a' }];
+  assert.deepEqual(registry.normalizeParams(def, { assets: files }).assets, files);
+  const { inputDescriptors } = require('../lib/nodes/run-service');
+  assert.deepEqual(inputDescriptors({ nodes: [{ id: 'c', type: def.type, params: {} }] }, { inputs: [{ node: 'c', param: 'assets' }] }, registry), []);
   assert.ok(def.description.includes('"layers"'), 'the description tells an agent the format');
   console.log('ok testRegistry');
 }
@@ -360,6 +469,9 @@ async function testEditService() {
   const node = saved[0].nodes[0];
   assert.equal(node.params.layers.layers[0].text, 'Hi');
   assert.equal(node.params.layers.layers[0].x, 600, 'a value out of range is kept in range');
+  await assert.rejects(service.edit(viewer, { ...workflow, graph: saved[0] }, {
+    operations: [{ op: 'expose_input', node: node.id, param: 'assets' }], agent: true
+  }), /cannot be an input of the workflow/);
   await assert.rejects(
     service.edit(viewer, workflow, { operations: [{ op: 'add_node', type: 'image.composer', params: { layers: { layers: [{ type: 'video' }] } } }], agent: true }),
     /unknown type/
@@ -430,26 +542,18 @@ async function testEditService() {
 
 async function testExecute() {
   const binaries = ffmpeg.binaries();
-  if (!composer.available() || !binaries.available) {
-    console.log('skip testExecute (resvg, fontkit or ffmpeg missing)');
+  if (composer.available() !== true) {
+    console.log('skip testExecute (resvg or fontkit missing)');
     return;
   }
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'ocd-composer-'));
-  const sessionId = (await store.createSession({ title: 'composer test' })).id;
-  if (!sessionId) {
-    console.log('skip testExecute (no session store)');
-    return;
-  }
+  const { PATHS } = require('../lib/config');
+  const previous = { assetsDir: PATHS.assetsDir, projectsDir: PATHS.projectsDir };
+  PATHS.assetsDir = path.join(tmp, 'assets');
+  PATHS.projectsDir = path.join(tmp, 'projects');
   try {
-    const ff = (args) => execFileAsync(binaries.ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args]);
-    await ff(['-f', 'lavfi', '-i', 'color=c=0xff0000:s=64x32,format=rgb24', '-frames:v', '1', path.join(tmp, 'red.gif')]);
-    await ff(['-f', 'lavfi', '-i', 'color=c=0x0000ff:s=4000x4000,format=rgb24', '-frames:v', '1', path.join(tmp, 'big.png')]);
-    const upload = async (file, ext) => {
-      const asset = await store.saveAsset(sessionId, { kind: 'upload', buffer: await fsp.readFile(path.join(tmp, file)), ext, prompt: file, cost: null });
-      return assets.valueFromAsset(sessionId, asset.id);
-    };
-    const gif = await upload('red.gif', '.gif'); // a GIF: resvg cannot read it, every ffmpeg can write it
-    const big = await upload('big.png', '.png');
+    await fsp.mkdir(PATHS.projectsDir, { recursive: true });
+    const sessionId = (await store.createSession({ title: 'composer test' })).id;
     const def = registry.get('image.composer');
     const logs = [];
     const ctx = {
@@ -463,6 +567,48 @@ async function testExecute() {
       saveOutputFile: (options) => assets.saveOutputFile(sessionId, options),
       withLocalSlot: (fn) => fn()
     };
+    // Direct PNGs and stored files work without ffmpeg. Hidden or replaced inputs must not be read.
+    const { Resvg } = require('@resvg/resvg-js');
+    const green = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#00ff00"/></svg>').render().asPng();
+    const saved = await store.saveAsset(sessionId, { kind: 'upload', buffer: green, ext: '.png', prompt: 'stored', cost: null });
+    const storedParams = registry.normalizeParams(def, {
+      format: 'custom', width: 200, height: 100, transparent: true,
+      assets: [{ assetId: saved.id }, { missing: true }, {}, {}],
+      layers: [
+        { type: 'image', asset: 0, input: 0, x: 0, y: 0, w: 50, h: 100, fit: 'fill' },
+        { type: 'image', asset: 1, x: 50, y: 0, w: 50, h: 100 },
+        { type: 'image', asset: 63 },
+        { type: 'image', asset: 2, hidden: true },
+        { type: 'image', asset: 3, opacity: 0 }
+      ]
+    });
+    const storedResult = await def.execute(ctx, { images: { type: 'list', items: [{}] } }, storedParams);
+    const storedPng = await fsp.readFile(assets.assetFilePath(storedResult.variants[0].image));
+    near(await pixelOf(storedPng, 10, 50), [0, 255, 0, 255]);
+    near(await pixelOf(storedPng, 190, 50), [0, 0, 0, 0]);
+    assert.ok(logs.some((line) => /shows stored file 2, which is missing/.test(line)));
+    assert.ok(logs.some((line) => /shows stored file 64, which is missing/.test(line)));
+    assert.ok(!logs.some((line) => /Stored file [34] could not be read/.test(line)), 'hidden and transparent stored images are not resolved');
+    const preparedAssets = await nodesComposer.prepareImages(ctx, storedParams.assets, storedParams.layers.layers, { width: 200, height: 100 }, 'asset');
+    assert.ok(preparedAssets[0].href.startsWith('data:image/png;base64,'));
+    assert.equal(preparedAssets[1], null);
+    assert.equal(preparedAssets[2].unused, true);
+    assert.equal(preparedAssets[3].unused, true);
+    assert.equal(await nodesComposer.cacheStamp(storedParams, { inputs: {} }), undefined);
+    if (!binaries.available) {
+      console.log('skip testExecute ffmpeg conversion (ffmpeg missing)');
+      console.log('ok testExecute');
+      return;
+    }
+    const ff = (args) => execFileAsync(binaries.ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args]);
+    await ff(['-f', 'lavfi', '-i', 'color=c=0xff0000:s=64x32,format=rgb24', '-frames:v', '1', path.join(tmp, 'red.gif')]);
+    await ff(['-f', 'lavfi', '-i', 'color=c=0x0000ff:s=4000x4000,format=rgb24', '-frames:v', '1', path.join(tmp, 'big.png')]);
+    const upload = async (file, ext) => {
+      const asset = await store.saveAsset(sessionId, { kind: 'upload', buffer: await fsp.readFile(path.join(tmp, file)), ext, prompt: file, cost: null });
+      return assets.valueFromAsset(sessionId, asset.id);
+    };
+    const gif = await upload('red.gif', '.gif'); // a GIF: resvg cannot read it, every ffmpeg can write it
+    const big = await upload('big.png', '.png');
     const params = registry.normalizeParams(def, {
       format: 'custom',
       width: 200,
@@ -496,6 +642,7 @@ async function testExecute() {
     assert.equal(await nodesComposer.cacheStamp(params, { inputs: {} }), undefined);
     console.log('ok testExecute');
   } finally {
+    Object.assign(PATHS, previous);
     await fsp.rm(tmp, { recursive: true, force: true });
   }
 }
