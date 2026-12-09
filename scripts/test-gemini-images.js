@@ -36,6 +36,8 @@ const endpoint = (code) => `https://generativelanguage.googleapis.com/v1beta/mod
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const PNG_B64 = PNG.toString('base64');
 const OTHER_B64 = Buffer.from('another picture').toString('base64');
+// 1 x 1 PNG without alpha (colour type 2, RGB): what Google returns for layer 0 and for the composite of a decomposition
+const RGB_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC';
 const REF_URL = `data:image/png;base64,${PNG_B64}`;
 
 /* ---------- doubles ---------- */
@@ -631,6 +633,24 @@ async function testInteractions() {
     { type: 'image', data: PNG_B64 }, { type: 'image', data: OTHER_B64 }
   ] }], output_image: { data: 'must not duplicate' } });
   assert.deepEqual((await ask(together, { ...base, layers: true })).data.map((item) => item.b64_json), [PNG_B64, OTHER_B64]);
+  // Live on cd.kuble.ai (2026-12-09): 4 layers asked, 5 images back: layer 0 RGB, three RGBA layers, the RGB composite last.
+  // The composite is no layer, but it is booked (5 images).
+  assert.equal(gemini.isOpaquePng(RGB_B64), true);
+  assert.equal(gemini.isOpaquePng(PNG_B64), false);
+  assert.equal(gemini.isOpaquePng(OTHER_B64), false);
+  const live = json(200, { steps: [{ type: 'model_output', content: [RGB_B64, PNG_B64, PNG_B64, PNG_B64, RGB_B64].map((data) => ({ type: 'image', mime_type: 'image/png', data })) }] });
+  result = await ask(live, { ...base, layers: 4 });
+  assert.match(bodyOf(google.calls[0]).input[0].text, /Do not return a combined or composite preview image/);
+  assert.deepEqual(result.data.map((item) => item.b64_json), [RGB_B64, PNG_B64, PNG_B64, PNG_B64]);
+  assert.equal(result.composites, 1);
+  assert.equal(result.usage.cost, 0.168);
+  // without any transparent layer nothing can be told apart: the list stays as it came
+  result = await ask(json(200, { steps: [{ type: 'model_output', content: [RGB_B64, RGB_B64].map((data) => ({ type: 'image', data })) }] }), { ...base, layers: true });
+  assert.equal(result.data.length, 2);
+  assert.equal(result.composites, 0);
+  // the estimate of a decomposition counts the composite too
+  assert.equal(gemini.estimateUsd({ size: '1K', layers: 4 }), 0.168);
+  assert.equal(gemini.estimateUsd({ size: '1K', layers: true }), 0.2352);
   assert.equal((await failure(ask(json(200, {}), { ...base, thinking_level: 'high' }))).code, 'GEMINI_IMAGE_NO_IMAGE');
   assert.equal((await failure(ask(json(200, { finish_reason: 'SAFETY' }), { ...base, layers: true }))).code, 'GEMINI_IMAGE_BLOCKED');
   for (const invalid of [{ image_size: '16K' }, { thinking_level: 'low' }, { layers: 2 }, { layers: 3.5 }, { background: 'opaque' }]) {
@@ -753,7 +773,7 @@ async function testAdvancedNodes() {
       const layers = registry.get('image.layers');
       assert.equal(layers.available(), true);
       assert.equal(layers.outputs[0].type, 'image[]');
-      assert.equal(layers.cost.estimate({ layers: 'auto', resolution: '4K' }).usd, 0.67884);
+      assert.equal(layers.cost.estimate({ layers: 'auto', resolution: '4K' }).usd, 0.79184);
       const journal = [];
       patch(costs, 'recordCost', async (entry) => { journal.push(entry); return entry; });
       reset(reply());
@@ -781,7 +801,7 @@ async function testAdvancedNodes() {
         });
         reset(apiError(503, 'busy', 'UNAVAILABLE'));
         assert.equal((await failure(imageTools.runSplitLayers(ctx.toolCtx, { reference_asset_ids: [seed.id], image_size: '8K', layers: true }))).fallback, false);
-        assert.equal(reservation.estimateUsd, 2.04204);
+        assert.equal(reservation.estimateUsd, 2.38224);
         assert.equal(released, 1);
         patch(budget, 'begin', async () => { throw new Error('budget exhausted'); });
         reset();
