@@ -113,6 +113,7 @@ document.documentElement.classList = new FakeNode('html').classList;
 const composerKeys = [];
 window.addEventListener = (name, fn) => { if (name === 'keydown') composerKeys.push(fn); };
 window.removeEventListener = () => {};
+vm.runInNewContext(read('stage-kit.js'), { window, document, console });
 vm.runInNewContext(read('composer-ui.js'), { window, document, console, setTimeout: () => 1,
   clearTimeout() {}, requestAnimationFrame: () => 1 });
 let composerNode = node('composer', { params: { layers: { layers: [

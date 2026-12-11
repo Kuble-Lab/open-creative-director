@@ -88,7 +88,8 @@ async function testHelp(A, registry, registryModule) {
     const questions = { de: 'Video mit Titel', en: 'video with title', es: 'vídeo con título' };
     const picked = A.pickHelpTypes({ question: questions[lang], canvas: empty, payload, dict });
     assert.ok(picked.length >= 4 && picked.length <= A.LIMITS.detailTypes, `${lang}: ${picked.length} types`);
-    assert.ok(picked.includes('video.motion_graphics'), `${lang}: motion graphics (titles) among ${picked.join(', ')}`);
+    // motion graphics or the Video Composer: both put a title on a video
+    assert.ok(['video.motion_graphics', 'video.composer'].some((type) => picked.includes(type)), `${lang}: a title node among ${picked.join(', ')}`);
     assert.ok(picked.includes('video.overlay_image'), `${lang}: overlay image among ${picked.join(', ')}`);
     assert.equal(new Set(picked).size, picked.length, 'each type once');
   }

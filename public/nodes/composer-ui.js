@@ -28,7 +28,6 @@
   const HANDLE = 9;
   const ROTATE_GAP = 26;
   const MIN_PX = 4;
-  const ZOOMS = [0.1, 0.15, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
   const CANVAS_PARAMS = Object.freeze(['format', 'short_edge', 'width', 'height', 'transparent', 'background']);
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -42,47 +41,7 @@
   // FontFace objects of the stage: the fonts of the app from /api/nodes/composer/fonts, the brand fonts from the branding. A family is
   // known to CSS as "OCD <family>"; every face claims the whole weight range, so the browser sets the weight of a variable font and never
   // makes a bold of its own (the server draws the nearest face, see lib/composer-render.js).
-  const loadedFaces = new Map();
-  function cssFamily(family) {
-    return `OCD ${String(family).replace(/["\\]/g, '')}`;
-  }
-  function addFace(key, family, url, weight, onLoad) {
-    if (loadedFaces.has(key) || typeof FontFace !== 'function') return;
-    let face;
-    try {
-      face = new FontFace(cssFamily(family), `url("${url}")`, { weight, style: 'normal' });
-    } catch (_) {
-      return;
-    }
-    loadedFaces.set(key, face);
-    document.fonts.add(face);
-    face.load().then(onLoad, () => {});
-  }
-  function ensureFonts(brand, onLoad) {
-    for (const font of model.FONTS) {
-      const files = font.files.slice().sort((a, b) => a.weights[0] - b.weights[0]);
-      files.forEach((entry, index) => {
-        // static files of one family share the range between them
-        const low = index === 0 ? 1 : Math.floor((files[index - 1].weights[files[index - 1].weights.length - 1] + entry.weights[0]) / 2) + 1;
-        const high = index === files.length - 1 ? 1000 : Math.floor((entry.weights[entry.weights.length - 1] + files[index + 1].weights[0]) / 2);
-        addFace(`app:${entry.file}`, font.family, OCD.api.rel(`api/nodes/composer/fonts/${entry.file}`), `${low} ${high}`, onLoad);
-      });
-    }
-    const byFamily = new Map();
-    for (const font of model.brandFonts(brand)) {
-      if (!byFamily.has(font.family)) byFamily.set(font.family, []);
-      byFamily.get(font.family).push(font);
-    }
-    for (const [family, list] of byFamily) {
-      list.sort((a, b) => a.weight - b.weight);
-      list.forEach((font, index) => {
-        const low = index === 0 ? 1 : Math.floor((list[index - 1].weight + font.weight) / 2) + 1;
-        const high = index === list.length - 1 ? 1000 : Math.floor((font.weight + list[index + 1].weight) / 2);
-        const url = OCD.api.rel(`api/brandings/${encodeURIComponent(font.branding)}/assets/${encodeURIComponent(font.file)}`);
-        addFace(`brand:${font.branding}:${font.file}`, family, url, `${low} ${high}`, onLoad);
-      });
-    }
-  }
+  const { ensureFonts, cssFamily } = OCD.stageKit;
 
   /* ---------- the editor ---------- */
 
@@ -98,12 +57,8 @@
     const startNode = getNode();
     if (!startNode) return null;
     const params = startNode.params || {};
-    const locks = OCD.graph.locks;
-    const manage = () => locks.canManage(getWorkflow());
-    const readOnly = () => locks.isLockedFor(getNode(), getWorkflow());
-    const protectedLayer = (layer) => readOnly() || (!manage() && Boolean(layer?.locked));
     const notice = () => ui.toast(T('nodes.lock.blocked'), { kind: 'warn' });
-    const allowed = (before, after) => !readOnly() && (manage() || !locks.layersChanged(before.layers, after.layers));
+    const { manage, readOnly, protectedLayer, allowed } = OCD.stageKit.permissions({ getNode, getWorkflow, notice });
     let doc = {
       layers: model.normalizeComposition(params.layers).layers,
       format: model.FORMAT_OPTIONS.includes(params.format) ? params.format : model.DEFAULT_FORMAT,
@@ -269,14 +224,10 @@
     /* ----- zoom ----- */
 
     function fitZoom() {
-      const size = canvas();
-      const room = { w: Math.max(100, viewport.clientWidth - PAD * 2), h: Math.max(100, viewport.clientHeight - PAD * 2) };
-      return Math.max(0.05, Math.min(4, room.w / size.width, room.h / size.height));
+      return OCD.stageKit.fitZoom(canvas(), viewport.clientWidth, viewport.clientHeight, PAD);
     }
     function stepZoom(direction) {
-      const current = zoom;
-      if (direction > 0) return ZOOMS.find((value) => value > current + 0.001) || ZOOMS[ZOOMS.length - 1];
-      return [...ZOOMS].reverse().find((value) => value < current - 0.001) || ZOOMS[0];
+      return OCD.stageKit.stepZoom(zoom, direction);
     }
     function setZoom(value, anchor) {
       const before = zoom;
@@ -679,19 +630,8 @@
         id: layer.id,
         start,
         update(point, moveEvent) {
-          let dx = point.x - start.x;
-          let dy = point.y - start.y;
-          if (moveEvent.shiftKey) {
-            if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-            else dx = 0;
-          }
-          let box = { ...origin, x: origin.x + dx, y: origin.y + dy };
-          let shown = [];
-          if (!(moveEvent.metaKey || moveEvent.ctrlKey)) {
-            const snap = model.snapMove(model.bounds(box, layer.rotation), targets, SNAP_PX / zoom);
-            box = { ...box, x: box.x + (moveEvent.shiftKey && dx === 0 ? 0 : snap.dx), y: box.y + (moveEvent.shiftKey && dy === 0 ? 0 : snap.dy) };
-            shown = snap.guides;
-          }
+          const moved = OCD.stageKit.moveBox(origin, layer.rotation, point.x - start.x, point.y - start.y, targets, SNAP_PX / zoom, moveEvent);
+          const box = moved.box, shown = moved.guides;
           setBox(layer, box);
           drawGuides(shown);
           showHint(`X ${fmt(box.x)} · Y ${fmt(box.y)}`);
@@ -706,85 +646,22 @@
       const start = stagePoint(event);
       const origin = boxOf(layer);
       const originSize = layer.size;
-      const rad = (layer.rotation * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
       const targets = targetsFor(layer.id);
-      const aspect = origin.w / Math.max(1e-6, origin.h);
       beginDrag(event, {
         id: layer.id,
         start,
         update(point, moveEvent) {
-          const dx = point.x - start.x;
-          const dy = point.y - start.y;
-          // the pointer movement in the axes of the turned box
-          const lx = dx * cos + dy * sin;
-          const ly = -dx * sin + dy * cos;
-          const fromCentre = moveEvent.altKey;
-          const factor = fromCentre ? 2 : 1;
-          let w = origin.w + hx * lx * factor;
-          let h = origin.h + hy * ly * factor;
-          const corner = hx !== 0 && hy !== 0;
-          const keep = layer.type === 'text' ? corner : layer.type === 'image' ? corner !== moveEvent.shiftKey : moveEvent.shiftKey;
-          if (keep && layer.type !== 'text') {
-            if (corner) {
-              if (Math.abs(w / origin.w) > Math.abs(h / origin.h)) h = w / aspect;
-              else w = h * aspect;
-            } else if (hx) h = w / aspect;
-            else w = h * aspect;
-          }
-          if (layer.type === 'text' && corner) {
-            const scale = Math.max(MIN_PX / origin.w, w / origin.w);
-            w = origin.w * scale;
-            layer.size = model.round(Math.max(0.2, Math.min(100, originSize * scale)));
-            h = origin.h * scale;
-          }
-          w = Math.max(MIN_PX, w);
-          h = Math.max(MIN_PX, h);
-          let box = placeResized(origin, w, h, hx, hy, fromCentre, keep, cos, sin);
-          let shown = [];
-          if (!layer.rotation && !(moveEvent.metaKey || moveEvent.ctrlKey) && !(layer.type === 'text' && corner)) {
-            const edges = [];
-            if (hx < 0 || (fromCentre && hx)) edges.push('left');
-            if (hx > 0 || (fromCentre && hx)) edges.push('right');
-            if (layer.type !== 'text') {
-              if (hy < 0 || (fromCentre && hy)) edges.push('top');
-              if (hy > 0 || (fromCentre && hy)) edges.push('bottom');
-            }
-            const snap = model.snapEdges(box, edges, targets, SNAP_PX / zoom);
-            if (snap.dx && !keep) {
-              w = Math.max(MIN_PX, w + (hx > 0 ? snap.dx : -snap.dx) * (fromCentre ? 2 : 1));
-            }
-            if (snap.dy && !keep) {
-              h = Math.max(MIN_PX, h + (hy > 0 ? snap.dy : -snap.dy) * (fromCentre ? 2 : 1));
-            }
-            if ((snap.dx || snap.dy) && !keep) {
-              box = placeResized(origin, w, h, hx, hy, fromCentre, keep, cos, sin);
-              shown = snap.guides;
-            }
-          }
+          const resized = OCD.stageKit.resizeBox({ origin, layer: { ...layer, size: originSize }, start, point, event: moveEvent, hx, hy, targets, threshold: SNAP_PX / zoom });
+          const box = resized.box, shown = resized.guides;
+          if (layer.type === 'text') layer.size = resized.size;
           setBox(layer, box);
           drawGuides(shown);
-          showHint(layer.type === 'text' && corner ? `${fmt(model.fontPx(layer, canvas()))} px` : `${fmt(box.w)} × ${fmt(box.h)}`);
+          showHint(layer.type === 'text' && hx && hy ? `${fmt(model.fontPx(layer, canvas()))} px` : `${fmt(box.w)} × ${fmt(box.h)}`);
         }
       });
     }
 
-    // The box after a resize: the fixed point (the opposite handle, or the centre) stays in place on the turned stage
-    function placeResized(origin, w, h, hx, hy, fromCentre, keep, cos, sin) {
-      const cx = origin.x + origin.w / 2;
-      const cy = origin.y + origin.h / 2;
-      if (fromCentre) return { x: cx - w / 2, y: cy - h / 2, w, h };
-      // the fixed point: the opposite handle; with kept proportions at a side handle the middle of the opposite side
-      const ax = -hx * (origin.w / 2);
-      const ay = -hy * (origin.h / 2);
-      const fixed = { x: cx + ax * cos - ay * sin, y: cy + ax * sin + ay * cos };
-      const nx = -hx * (w / 2);
-      const ny = -hy * (h / 2);
-      const centre = { x: fixed.x - (nx * cos - ny * sin), y: fixed.y - (nx * sin + ny * cos) };
-      return { x: centre.x - w / 2, y: centre.y - h / 2, w, h };
-    }
-
+    // Rotation keeps straight angles easy to catch; Shift uses 15 degree steps.
     function startRotate(event, layer) {
       if (event.button !== 0) return;
       const start = stagePoint(event);
@@ -797,13 +674,7 @@
         start,
         update(point, moveEvent) {
           const now = Math.atan2(point.y - centre.y, point.x - centre.x);
-          let value = origin + ((now - startAngle) * 180) / Math.PI;
-          if (moveEvent.shiftKey) value = Math.round(value / 15) * 15;
-          else {
-            // straight angles catch the turn
-            const nearest = Math.round(value / 90) * 90;
-            if (Math.abs(nearest - value) < 3) value = nearest;
-          }
+          const value = OCD.stageKit.rotateValue(origin, now - startAngle, moveEvent.shiftKey);
           layer.rotation = model.normalizeLayer({ ...layer, rotation: value }).rotation;
           showHint(`${fmt(layer.rotation)}°`);
         }
@@ -1342,80 +1213,7 @@
       if (protectedLayer(layer)) ui.readOnlyControls(propsPanel, { observe: false });
     }
 
-    function section(titleText, ...children) {
-      return el('section', { class: 'nv-cmp-section' }, el('h3', { text: titleText }), ...children);
-    }
-
-    function segmented(options, current, onPick, labelOf) {
-      const group = el('div', { class: 'nv-cmp-seg', role: 'radiogroup' });
-      for (const option of options) {
-        const active = option.value === current;
-        const button = el('button', { type: 'button', class: active ? 'is-active' : '', role: 'radio', 'aria-checked': active ? 'true' : 'false', title: option.title || null });
-        if (option.icon) button.append(icon(option.icon, 15));
-        if (!option.icon || labelOf) button.append(el('span', { text: labelOf ? labelOf(option) : option.label }));
-        button.addEventListener('click', () => onPick(option.value));
-        group.append(button);
-      }
-      return group;
-    }
-
-    function selectField(labelText, options, current, onPick) {
-      const select = el('select', { class: 'nv-input nv-select', 'aria-label': labelText });
-      for (const option of options) {
-        if (option.group) {
-          const group = el('optgroup', { label: option.group });
-          for (const item of option.items) group.append(el('option', { value: item.value, text: item.label, selected: item.value === current ? true : null }));
-          select.append(group);
-        } else select.append(el('option', { value: option.value, text: option.label, selected: option.value === current ? true : null }));
-      }
-      select.value = current;
-      select.addEventListener('change', () => onPick(select.value));
-      select.addEventListener('keydown', (event) => event.stopPropagation());
-      return el('label', { class: 'nv-cmp-field is-wide' }, el('span', { text: labelText }), select);
-    }
-
-    function colorField(labelText, value, onPick) {
-      const color = model.splitColor(value);
-      const picker = el('input', { type: 'color', class: 'nv-cmp-color', value: color.rgb, 'aria-label': labelText });
-      const hex = el('input', { class: 'nv-input nv-cmp-hex', type: 'text', value, maxlength: '9', spellcheck: 'false', 'aria-label': `${labelText} (hex)` });
-      picker.addEventListener('input', () => {
-        hex.value = picker.value + (value.length === 9 ? value.slice(7) : '');
-      });
-      picker.addEventListener('change', () => onPick(picker.value + (value.length === 9 ? value.slice(7) : '')));
-      hex.addEventListener('change', () => {
-        const next = model.hexColor(hex.value);
-        if (next) onPick(next);
-        else hex.value = value;
-      });
-      hex.addEventListener('keydown', (event) => event.stopPropagation());
-      const row = el('div', { class: 'nv-cmp-colorrow' }, picker, hex);
-      const swatches = model.brandColors(sources.brand);
-      const presets = swatches.length ? swatches : [{ hex: '#ffffff' }, { hex: '#111111' }, { hex: '#d8a25f' }, { hex: '#4f8cff' }, { hex: '#e0685f' }];
-      const strip = el('div', { class: 'nv-cmp-swatches' });
-      for (const swatch of presets.slice(0, 12)) {
-        const button = el('button', { type: 'button', class: 'nv-cmp-swatchbtn', title: swatch.name ? `${swatch.name} ${swatch.hex}` : swatch.hex, 'aria-label': swatch.name || swatch.hex });
-        button.style.background = swatch.hex;
-        button.addEventListener('click', () => onPick(swatch.hex));
-        strip.append(button);
-      }
-      return el('div', { class: 'nv-cmp-field is-wide' }, el('span', { text: labelText }), row, strip);
-    }
-
-    function numberField(labelText, value, onPick, { step = 1, min, max, digits = 0, suffix = '' } = {}) {
-      const input = el('input', { class: 'nv-input nv-cmp-num', type: 'number', step: String(step), min: min !== undefined ? String(min) : null, max: max !== undefined ? String(max) : null, value: fmt(value, digits), 'aria-label': labelText });
-      input.addEventListener('change', () => {
-        const number = Number(input.value);
-        if (Number.isFinite(number)) onPick(number);
-      });
-      input.addEventListener('keydown', (event) => event.stopPropagation());
-      return el('label', { class: 'nv-cmp-field' }, el('span', { text: suffix ? `${labelText} (${suffix})` : labelText }), input);
-    }
-
-    function toggleField(labelText, value, onPick) {
-      const input = el('input', { type: 'checkbox', checked: value ? true : null });
-      input.addEventListener('change', () => onPick(input.checked));
-      return el('label', { class: 'nv-cmp-toggle' }, input, el('span', { text: labelText }));
-    }
+    const { section, segmented, selectField, colorField, numberField, toggleField } = OCD.stageKit.fields(() => sources.brand);
 
     // Fill of a shape or colour of a text: «Farbe» (one colour, key `key`) or «Verlauf» (layer.gradient). Switching to the gradient
     // starts from the current colour fading to transparent; switching back keeps the colour that was there.

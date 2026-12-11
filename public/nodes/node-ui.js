@@ -201,6 +201,7 @@
     back: 'M14 6l-6 6 6 6',
     chevron: 'M9 6l6 6-6 6',
     'chevron-down': 'M6 9l6 6 6-6',
+    'chevron-up': 'M6 15l6-6 6 6',
     panel: 'M4 5h16v14H4zM9 5v14',
     'panel-right': 'M4 5h16v14H4zM15 5v14',
     warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
@@ -1442,10 +1443,10 @@
 
     // The layers of the Composer (image.composer): they are laid out on the stage of its editor (composer-ui.js); here how many there are
     // and the button that opens it (card and inspector).
-    if (kind === 'composition') {
+    if (kind === 'composition' || kind === 'video_composition') {
       const wrap = el('div', { class: 'nv-composition nv-nodrag' });
       const summary = el('span', { class: 'nv-composition-summary' });
-      const open = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-composition-open' }, icon('layers', 14), el('span', { text: T('nodes.composer.open') }));
+      const open = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-composition-open' }, icon('layers', 14), el('span', { text: T(kind === 'video_composition' ? 'nodes.vcomposer.open' : 'nodes.composer.open') }));
       let current = value;
       const show = (next) => {
         current = next;

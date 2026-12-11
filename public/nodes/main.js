@@ -36,9 +36,14 @@
 
   function openComposer(nodeId) {
     const node = graphLib.getNode(state.graph, nodeId);
-    if (!node || !OCD.composer || !state.reg) return;
+    if (!node || !state.reg) return;
     const def = state.reg.types.get(node.type);
-    OCD.composer.open({
+    const video = (def?.params || []).some(param => param.kind === 'video_composition');
+    const composer = video ? OCD.videoComposer : OCD.composer;
+    if (!composer) return;
+    OCD.composer?.current()?.close();
+    OCD.videoComposer?.current()?.close();
+    composer.open({
       nodeId,
       getWorkflow: () => state.workflow,
       label: node.title || (def ? ui.typeLabel(def) : ''),
@@ -214,16 +219,24 @@
     // The editor of the Composer (composer-ui.js): opened from the button of the node (card and inspector)
     ui.setCardActions({ composer: openComposer });
     const refreshComposer = () => {
-      const open = OCD.composer && OCD.composer.current();
-      if (!open) return;
-      if (!graphLib.getNode(state.graph, open.nodeId)) open.close();
-      else open.refreshSources();
+      for (const composer of [OCD.composer, OCD.videoComposer]) {
+        const open = composer?.current();
+        if (!open) continue;
+        if (!graphLib.getNode(state.graph, open.nodeId)) open.close();
+        else open.refreshSources();
+      }
     };
     bus.on('graph', refreshComposer);
     bus.on('sse', refreshComposer);
     bus.on('reconcile', refreshComposer);
-    bus.on('workflow:close', () => OCD.composer && OCD.composer.current() && OCD.composer.current().close());
-    bus.on('workflow:open', () => OCD.composer && OCD.composer.current() && OCD.composer.current().close());
+    bus.on('workflow:close', () => {
+      OCD.composer?.current()?.close();
+      OCD.videoComposer?.current()?.close();
+    });
+    bus.on('workflow:open', () => {
+      OCD.composer?.current()?.close();
+      OCD.videoComposer?.current()?.close();
+    });
     // The timeline review follows the run (a clip that is made again, a run that ended) and closes with its node or workflow.
     const refreshTimeline = () => {
       const open = OCD.timelineUi && OCD.timelineUi.current();

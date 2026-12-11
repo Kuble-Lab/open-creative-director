@@ -1,5 +1,5 @@
-# Images, layers and the Composer
-Nano Banana 3 controls, splitting an image into layers, and building a picture from layers in the Composer, as in the app.
+# Images, layers and the Composers
+Nano Banana 3 controls, splitting an image into layers, building a picture from layers in the Composer, and a film from layers over time in the Video Composer, as in the app.
 
 ## Nano Banana 3 in Generate image and Edit image
 Set `model` to `google/gemini-nano-banana-3` (edit_workflow set_params). Then these params apply (read list_node_types for the exact lists):
@@ -25,3 +25,9 @@ Work with it as a person does in the editor:
 6. `composer_text_to_layers` turns image lettering into editable text layers above a cleaned image, keeping the original hidden and using connected brand fonts where possible. Call without "max_usd" for the estimate, ask the person, then call with "max_usd". Detection is charged even when no readable text is found; no image edit runs in that case.
 
 All Composer tools are refused while a run of the workflow is active; pass `rev` from get_composer to make sure nobody changed it meanwhile.
+
+## The Video Composer (node video.composer)
+The Composer over time: a node that draws an MP4 film from layers on a stage and a time line. Inputs: "videos", "images", "audios" (each any number, in order), "texts", "brand". Params: "layers" ({"layers":[...]}, format in list_node_types: every layer has "start" and "duration" in seconds, visual layers "enter"/"exit" animations, videos and sounds "trim_in", "volume", "muted", "loop", sounds "fade_in"/"fade_out"), "format" (16:9, 9:16 or 1:1), "duration" ("auto" = the end of the last layer, or seconds up to 180), "background", "quality" (draft, standard, high). Fixed 30 fps. The node keeps its own files (pictures, films and sounds) in "assets"; a layer with "asset" uses one of them instead of an input.
+1. Read the node with get_workflow include_graph; change "layers" with edit_workflow set_params (the whole value, bottom layer first). A video layer with "input" 0 shows the first connected video; its sound is mixed in unless "muted".
+2. Draw it with `run_workflow` mode node (free, on the render nodes; a film of 3 minutes takes several minutes) and read get_workflow_results.
+Limits: 60 layers, 16 videos, 16 images, 8 sounds; at most 10 videos and images may be on the stage at the same moment.
