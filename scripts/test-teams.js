@@ -917,8 +917,9 @@ async function testBudgetAsyncJobs() {
     assert.equal(budget.extendRun(view('admin@example.com'), evaRun.key, 2), false, 'admins and internal people have no budget');
     const lateRun = await budget.beginRun(eva, { runId: 'r2b', estimateUsd: 0 });
     assert.equal((await budget.status(eva)).reservedUsd, 9);
-    assert.equal(budget.extendRun(eva, lateRun.key, 1.5), true, 'a run that reserved nothing gets a reservation');
-    assert.equal((await budget.status(eva)).reservedUsd, 10.5);
+    assert.throws(() => budget.extendRun(eva, lateRun.key, 1.5), { code: 'BUDGET_INSUFFICIENT' });
+    assert.equal(budget.extendRun(eva, lateRun.key, 1), true, 'a run that reserved nothing gets a reservation');
+    assert.equal((await budget.status(eva)).reservedUsd, 10);
     lateRun.release();
     assert.equal((await budget.status(eva)).reservedUsd, 9);
     budget.settleJob({ budgetKey: evaRun.key }, 2); // the 2 USD are booked again: back to 7 for the hand-over below
