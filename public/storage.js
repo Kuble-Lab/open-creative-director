@@ -338,6 +338,12 @@
 
   function renderFiles() {
     const list = visibleFiles(report.files, sessions, filters());
+    const rows = list.slice(0, shown);
+    if (selected.size) {
+      const visible = new Set(rows.map(keyOf));
+      for (const key of selected.keys()) if (!visible.has(key)) selected.delete(key);
+    }
+    updateSelection();
     const box = el('files');
     box.replaceChildren();
     let listBytes = 0;
@@ -356,7 +362,7 @@
     if (showOwner) head.append(node('th', T('owner')));
     head.append(node('th', T('date')), node('th', T('size'), 'number'), node('th', ''));
     table.append(head);
-    for (const file of list.slice(0, shown)) {
+    for (const file of rows) {
       const session = sessions.get(file.sessionId);
       const row = node('tr');
       const working = Boolean(file.job) && file.job !== 'error';
@@ -444,7 +450,6 @@
     renderOwners();
     renderSessions();
     renderFiles();
-    updateSelection();
     el('report').hidden = false;
   }
 
@@ -459,7 +464,10 @@
     list.replaceChildren();
     for (const file of files.slice(0, 8)) list.append(node('li', `${file.name} (${bytes(file.size)}) · ${sessionLabel(sessions.get(file.sessionId))}`));
     if (files.length > 8) list.append(node('li', T('confirmMore', { count: number(files.length - 8) })));
-    el('confirm').showModal();
+    const dialog = el('confirm');
+    // Escape leaves the previous return value untouched.
+    dialog.returnValue = '';
+    dialog.showModal();
   }
 
   async function send(url, method, body) {
@@ -538,8 +546,6 @@
       if (!response.ok) throw new Error(body.error || T('loadError'));
       report = body;
       sessions = new Map(body.sessions.map((session) => [session.id, session]));
-      const known = new Set(body.files.map(keyOf));
-      for (const key of [...selected.keys()]) if (!known.has(key)) selected.delete(key);
       el('scopeField').hidden = !(body.canSeeAll && body.accounts);
       if (!quiet) setStatus('');
       render();

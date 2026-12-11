@@ -3072,7 +3072,11 @@ let shuttingDown = false;
 function listen(port, attemptsLeft) {
   const server = httpServer = app.listen(port, BIND_HOST, () => {
     console.log(`\n  Open Creative Director laeuft auf http://${BIND_HOST.includes(':') ? `[${BIND_HOST}]` : BIND_HOST}:${port}`);
-    if (!process.env.HOST) console.log('  Nur lokal erreichbar. Fuer Netzwerkbetrieb HOST ausdruecklich setzen (z. B. HOST=0.0.0.0).');
+    if (!process.env.HOST) console.log('  Nur lokal erreichbar. Fuer Netzwerkbetrieb zuerst AUTH_WHOAMI_URL konfigurieren und dann HOST setzen.');
+    if (access.isOpenNetwork(BIND_HOST)) {
+      console.warn('  WARNUNG: Ohne Login haben alle mit Netzwerkzugriff volle Rechte und können mit deinen API-Schlüsseln Kosten verursachen. Setze AUTH_WHOAMI_URL.');
+      console.warn('  WARNING: Without login, anyone with network access has full permissions and can incur charges using your API keys. Set AUTH_WHOAMI_URL.');
+    }
     console.log(`  Bildmodell: ${runtime.imageModel} | Videomodell: ${runtime.videoModel}`);
     if (!or.hasKey()) {
       console.log('  WARNUNG: kein OPENROUTER_API_KEY gesetzt - Generierung ist deaktiviert.');
