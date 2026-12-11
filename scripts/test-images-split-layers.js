@@ -90,7 +90,7 @@ async function main() {
   assert.deepEqual(result.assets, result.layers.map((layer) => layer.asset));
   assert.deepEqual(result.layers.map((layer) => layer.box), [{ x: 0, y: 0, w: 100, h: 100 }, cut.box]);
   assert.deepEqual(saved.map((entry) => entry.cost), [0.42, 0], 'the full charge is assigned only to layer zero');
-  assert.deepEqual(costs.map(({ row }) => row.cost), [0.42, 0]);
+  assert.deepEqual(costs.map(({ row }) => row.cost), [0.42], 'one booking for the entire provider call');
   assert.ok(costs.every(({ ctx: charged }) => charged.budgetGrant === grants[0].grant));
   assert.deepEqual(saved.map((entry) => entry.prompt), ['Background (Separate lettering)', 'Subject (Separate lettering)']);
   assert.deepEqual([result.cost, result.composites], [0.42, 1]);
@@ -108,6 +108,10 @@ async function main() {
   assert.equal(noCrop.layers[0].name, null);
   await assert.rejects(tools.runSplitLayers(ctx, { ...args, reference_asset_ids: [] }), /Genau ein Bild/);
   assert.equal(grants.at(-1).grant.released, 1, 'the budget grant is released on failure too');
+
+  response = { data: [], usage: { cost: 0.13 } };
+  await assert.rejects(tools.runSplitLayers(ctx, args), /Bilddaten/);
+  assert.equal(costs.at(-1).row.cost, 0.13, 'book before reading the first layer');
 
   // Regression: 0.4 + 0.08 rounds slightly above 0.48 in binary. This clip ends
   // at pixel 24, not 25; the returned box must not include an extra row of content.

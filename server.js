@@ -1779,6 +1779,17 @@ app.post('/api/roles/generate', async (req, res) => {
       delete fallback.response_format;
       completion = await or.postJson('/chat/completions', fallback);
     }
+    const cost = Number(completion?.usage?.cost ?? NaN);
+    if (Number.isFinite(cost) && cost >= 0) {
+      await costs.recordCostDurable({
+        ts: new Date().toISOString(),
+        sessionId: 'roles',
+        type: 'brain',
+        model: runtime.defaultBrain,
+        cost,
+        user: req.kubleUser || 'lokal'
+      });
+    }
     const parsed = extractJsonObject(completion?.choices?.[0]?.message?.content);
     const suggestion = roles.normaliseRoleInput({
       name,
@@ -1786,21 +1797,6 @@ app.post('/api/roles/generate', async (req, res) => {
       description: truncateCharacters(parsed.description, 200),
       prompt: truncateCharacters(parsed.prompt, 4000)
     });
-    const cost = Number(completion?.usage?.cost);
-    if (Number.isFinite(cost) && cost >= 0) {
-      try {
-        await costs.recordCost({
-          ts: new Date().toISOString(),
-          sessionId: 'roles',
-          type: 'brain',
-          model: runtime.defaultBrain,
-          cost,
-          user: req.kubleUser || 'lokal'
-        });
-      } catch (costError) {
-        console.warn('[costs] Rollen-Generator-Kosten konnten nicht erfasst werden:', costError.message);
-      }
-    }
     res.json(suggestion);
   } catch (err) {
     fail(res, err.status || 502, err.message);
@@ -3110,6 +3106,8 @@ async function startServer() {
     // a broken run file must not keep the app down: it starts, the runs that could not be marked stay as they are
     console.warn('[nodes] Startbereinigung fehlgeschlagen:', err.message);
   }
+  const flushCosts = () => costs.flushPendingCosts().catch((err) => console.error('[costs] Replay failed:', err.message));
+  await flushCosts();
   if (shuttingDown) return;
   listen(BASE_PORT, 20);
   discovery
@@ -3119,6 +3117,7 @@ async function startServer() {
       runtime.videoModel = models.videoModel;
     })
     .catch((err) => console.warn('[discovery]', err.message));
+  setInterval(flushCosts, 5 * 60 * 1000).unref();
   poller.start();
   startAutoArchive();
   if (access.isActive()) activity.start();

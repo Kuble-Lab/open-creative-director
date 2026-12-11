@@ -12,6 +12,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8')
 
 function setup(env = {}, sweep = () => Promise.resolve(0)) {
   const listeners = [], exits = [], logs = [], timers = [];
+  const replay = { calls: 0 };
   const process = new EventEmitter();
   process.env = env;
   process.exit = (code) => exits.push(code);
@@ -19,7 +20,13 @@ function setup(env = {}, sweep = () => Promise.resolve(0)) {
     process, BASE_PORT: 3111, runtime: {}, fileConfig: {},
     console: Object.fromEntries(['log', 'warn', 'error'].map((name) => [name, (...args) => logs.push(args.join(' '))])),
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
+    costs: { async flushPendingCosts() { replay.calls++; } },
+    setInterval(fn, ms) {
+      Object.assign(replay, { fn, ms });
+      return { unref() { replay.unref = true; } };
+    },
     app: { listen(port, host, ready) {
+      assert.ok(replay.calls, 'pending costs replayed before listening');
       const server = new EventEmitter();
       server.close = (done) => { server.closed = true; server.done = done; };
       listeners.push({ port, host, server });
@@ -37,7 +44,7 @@ function setup(env = {}, sweep = () => Promise.resolve(0)) {
   };
   vm.createContext(context);
   vm.runInContext(source, context);
-  return { context, listeners, exits, logs, timers, process };
+  return { context, listeners, exits, logs, timers, process, replay };
 }
 
 async function main() {
@@ -47,6 +54,11 @@ async function main() {
   assert.equal(local.listeners.length, 0, 'no requests before recovery completes');
   finishSweep(2);
   await starting;
+  assert.equal(local.replay.calls, 1);
+  assert.equal(local.replay.ms, 300000);
+  assert.equal(local.replay.unref, true);
+  await local.replay.fn();
+  assert.equal(local.replay.calls, 2);
   assert.equal(local.listeners[0].host, '127.0.0.1');
   assert(local.logs.some((line) => line.includes('HOST')));
   local.listeners[0].server.emit('error', { code: 'EADDRINUSE' });

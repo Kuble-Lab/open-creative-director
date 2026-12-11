@@ -89,7 +89,9 @@ function scriptedDirector(or) {
     (round.tools || []).forEach((call, index) => {
       lines.push(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index, id: `call-${requests.length}-${index}`, function: { name: call.name, arguments: JSON.stringify(call.args || {}) } }] } }] })}`, '');
     });
-    lines.push(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: round.tools ? 'tool_calls' : 'stop' }] })}`, '', 'data: [DONE]', '');
+    // The final chunk reports the cost, as OpenRouter does (0 here): without a reported cost a participant is charged the flat amount of
+    // the chat turn (lib/billing/prices.js), and these tests are about what the video costs.
+    lines.push(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: round.tools ? 'tool_calls' : 'stop' }], usage: { cost: 0 } })}`, '', 'data: [DONE]', '');
     return new Response(lines.join('\n'), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   };
   return { rounds, requests, say: (round) => rounds.push(round) };
