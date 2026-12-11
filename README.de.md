@@ -55,7 +55,7 @@ cp .env.example .env    # dann deinen OpenRouter-Key in .env eintragen
 npm start               # → http://localhost:3111
 ```
 
-Standardmässig lauscht die App nur auf `127.0.0.1`. Für Netzwerk- oder Containerzugriff `HOST` ausdrücklich setzen, zum Beispiel `HOST=0.0.0.0 npm start`, und vor der Freigabe die Anmeldung konfigurieren. Bei gesetztem `PORT` oder `NODE_ENV=production` bricht der Start bei belegtem Port ab; nur die Entwicklung ohne `PORT` versucht den nächsten Port.
+Standardmässig lauscht die App nur auf `127.0.0.1`. Für Netzwerk- oder Containerzugriff zuerst die Anmeldung (`AUTH_WHOAMI_URL`) konfigurieren und dann `HOST` ausdrücklich setzen, zum Beispiel `HOST=0.0.0.0 npm start`. Bei gesetztem `PORT` oder `NODE_ENV=production` bricht der Start bei belegtem Port ab; nur die Entwicklung ohne `PORT` versucht den nächsten Port.
 
 Das ist alles. Der Rest ist optional und degradiert sauber.
 

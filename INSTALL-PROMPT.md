@@ -17,7 +17,8 @@ Install and run the open-source app "Open Creative Director" on this machine:
    file myself, or hand it to you to insert — never store it anywhere else and never
    echo it back.
 4. Optional (ask me, don't assume): ELEVENLABS_API_KEY for text-to-speech.
-   Everything else in .env.example is optional and can stay empty.
+   Keep HOST=127.0.0.1 for local use. Only enable network access if I explicitly
+   request it and authentication (AUTH_WHOAMI_URL) is configured first.
 5. Start the app with `npm start` as a background process and confirm that
    http://localhost:3111 responds.
 6. Open http://localhost:3111 in my browser. Give me a one-paragraph tour:
@@ -43,7 +44,8 @@ Installiere und starte die Open-Source-App «Open Creative Director» auf diesem
    (erstellbar auf https://openrouter.ai/keys). Ich trage ihn selbst in die .env ein
    oder gebe ihn dir zum Eintragen — speichere ihn nirgendwo sonst und gib ihn nie aus.
 4. Optional (frag mich, nimm nichts an): ELEVENLABS_API_KEY fuer Text-to-Speech.
-   Alles andere in .env.example ist optional und darf leer bleiben.
+   Belasse HOST=127.0.0.1 fuer den lokalen Betrieb. Aktiviere den Netzwerkzugriff
+   nur auf meinen ausdruecklichen Wunsch und nach Einrichtung der Anmeldung (AUTH_WHOAMI_URL).
 5. Starte die App mit `npm start` als Hintergrundprozess und pruefe, dass
    http://localhost:3111 antwortet.
 6. Oeffne http://localhost:3111 in meinem Browser. Gib mir eine kurze Tour:

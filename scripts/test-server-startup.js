@@ -33,7 +33,7 @@ function setup(env = {}, sweep = () => Promise.resolve(0)) {
     startAutoArchive() {},
     activity: { start() {} },
     rendernode: { queue: () => ({ start() {} }), cloud: () => ({ start() {} }) },
-    access: { isActive: () => false }, accessSync: { enabled: () => false }
+    access: { isActive: () => false, isOpenNetwork: () => false }, accessSync: { enabled: () => false }
   };
   vm.createContext(context);
   vm.runInContext(source, context);
