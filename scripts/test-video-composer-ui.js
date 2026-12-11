@@ -81,4 +81,14 @@ const controller = run.createController({ OCD: { ui: { T: key => key }, editor: 
 const inputs = controller.inspectorApi.composerSources('vc');
 assert.deepEqual(inputs.videos.map(entry => entry.value?.url || null), ['/v.mp4', '/v2.mp4', null]);
 assert.equal(inputs.audios[0].value.type, 'audio'); assert.equal(inputs.audios[0].value.url, '/a.wav');
+// Key retiming is frame-exact, bounded and collision-safe; delete never alters the layer geometry.
+const keyed = model.newLayer('shape', [], { start: 2, duration: 3, x: 12, keys: [{ at: 0, x: 10 }, { at: 1, x: 20 }, { at: 3, x: 40 }] });
+const beforeKeys = JSON.stringify(keyed);
+assert.deepEqual(tl.moveKey(keyed, 1, .02).keys.map(key => key.at), [0, 31 / 30, 3]);
+assert.deepEqual(tl.moveKey(keyed, 1, -100).keys.map(key => [key.at, key.x]), [[0, 20], [3, 40]]);
+assert.deepEqual(tl.moveKey(keyed, 1, 100).keys.map(key => [key.at, key.x]), [[0, 10], [3, 20]]);
+assert.deepEqual(tl.deleteKey(keyed, 1).keys.map(key => key.at), [0, 3]);
+assert.equal(JSON.stringify(keyed), beforeKeys);
+assert.equal(keyed.x, 12);
+assert.deepEqual(tl.moveKey(keyed, 99, 1).keys, keyed.keys);
 console.log('test-video-composer-ui.js: ok');

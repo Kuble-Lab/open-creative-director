@@ -45,6 +45,7 @@ function testChunks() {
   // eleven at the same time cannot be drawn
   const crowd = Array.from({ length: 11 }, (_, index) => ({ type: 'image', input: index, start: 0, duration: 3 }));
   assert.throws(() => chunksLib.planChunks({ layers: crowd }, 3), (err) => err.code === 'VIDEO_COMPOSER_TOO_MANY_MEDIA' && err.data.count === 11 && err.data.at === 0);
+  assert.deepEqual(chunksLib.chunkSources({ layers: [{ type: 'subtitles', duration: 3 }] }, { t0: 0, frames: 90 }), []);
   console.log('ok testChunks');
 }
 
@@ -153,8 +154,9 @@ async function testExecute() {
     const sessionId = (await store.createSession({ title: 'video composer test' })).id;
     const scratch = await assets.createScratchDir(sessionId);
     // the sources: a clip of 2 s with a tone, a song of 3 s, a small image
+    console.log('testExecute: building local fixtures');
     const clipFile = path.join(scratch, 'clip.mp4');
-    await run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clipFile]);
+    await run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clipFile]);
     const songFile = path.join(scratch, 'song.m4a');
     await run(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=3', '-c:a', 'aac', songFile]);
     await testMixWithoutTimestamps(clipFile, songFile, scratch);
@@ -164,6 +166,7 @@ async function testExecute() {
     const song = await assets.saveOutputFile(sessionId, { kind: 'audio', ext: '.m4a', sourceFile: songFile, prompt: 'song', cost: 0, duration: 3 });
     const picture = await assets.saveOutputFile(sessionId, { kind: 'image', ext: '.png', sourceFile: imageFile, prompt: 'image', cost: 0 });
 
+    console.log('testExecute: local fixtures ready');
     // the render node: every chunk becomes a plain film of its frames at the size of its format
     const sizes = { landscape: '1920x1080', portrait: '1080x1920', square: '1080x1080' };
     const jobs = [];
@@ -171,7 +174,7 @@ async function testExecute() {
       assert.equal(name, 'render_motion_graphics');
       const duration = Number(/data-duration="([0-9.]+)"/.exec(args.html)[1]);
       const out = path.join(scratch, `chunk-${jobs.length}.mp4`);
-      await run(['-f', 'lavfi', '-i', `color=c=blue:size=${sizes[args.format]}:rate=${args.fps}`, '-frames:v', String(Math.round(duration * args.fps)), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', out]);
+      await run(['-f', 'lavfi', '-i', `color=c=blue:size=${sizes[args.format]}:rate=${args.fps}`, '-frames:v', String(Math.round(duration * args.fps)), '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-pix_fmt', 'yuv420p', out]);
       const saved = await assets.saveOutputFile(sessionId, { kind: 'video', ext: '.mp4', sourceFile: out, prompt: 'chunk', cost: 0, duration });
       jobs.push({ args, assetId: saved.assetId });
       return { job: { jobId: `job-${jobs.length}`, assetId: saved.assetId } };
@@ -194,14 +197,16 @@ async function testExecute() {
       assets: [{ sessionId, assetId: picture.assetId }],
       layers: { layers: [
         { id: 'bg', type: 'shape', fill: '#112233', start: 0, duration: 3 },
-        { id: 'v', type: 'video', input: 0, start: 0, duration: 2, loop: true, enter: { type: 'fade', duration: 0.5 } },
+        { id: 'v', type: 'video', input: 0, start: 0, duration: 2, loop: true, enter: { type: 'wipe-left', duration: 0.5 }, keys: [{ at: 0, x: 5, w: 50, ease: 'linear' }, { at: 2, x: 25, w: 70 }] },
         { id: 'logo', type: 'image', asset: 0, start: 1, duration: 2 },
         { id: 't', type: 'text', text: 'Hallo', font: 'Montserrat', start: 0.5, duration: 2 },
+        { id: 's', type: 'subtitles', start: 0, duration: 3, text_input: 0 },
         { id: 'a', type: 'audio', input: 0, start: 0, duration: 3, fade_out: 1, volume: 0.8 },
         { id: 'gone', type: 'video', input: 3, start: 0, duration: 1 }
       ] }
     });
-    const inputs = { videos: { type: 'list', items: [clip] }, audios: song };
+    const inputs = { videos: { type: 'list', items: [clip] }, audios: song, texts: { type: 'text', value: '1\n00:00:00,000 --> 00:00:02,000\n<i>Safe</i> & welcome' } };
+    console.log('testExecute: rendering short film with fake render node');
     const result = await def.execute(ctx, inputs, params);
     const film = result.variants[0].video;
     const probe = await ops().probeMedia(assets.assetFilePath(film), { ffprobePath: ffmpeg.binaries().ffprobe });
@@ -216,12 +221,22 @@ async function testExecute() {
     assert.deepEqual(jobs[0].args.asset_ids.sort(), [clip.assetId, picture.assetId].sort());
     assert.ok(jobs[0].args.html.includes(`src="${clip.assetId}.mp4"`));
     assert.match(jobs[0].args.html, /font-family:"Montserrat";font-weight:100 900;src:url\("data:font\/ttf;base64,/);
+    assert.ok(jobs[0].args.html.includes('Safe &amp; welcome'));
+    assert.ok(!jobs[0].args.html.includes('<i>Safe</i>'));
+    assert.ok(jobs[0].args.html.includes('clip-path:inset(0 100% 0 0)'));
+    assert.ok(jobs[0].args.html.includes('left:54px;top:192px;width:540px;'));
+    assert.ok(jobs[0].args.html.includes('inset(0 '));
+    const pageDoc = JSON.parse(/window\.__VIDEO_COMPOSER_DATA=([^\n]+);<\/script>/.exec(jobs[0].args.html)[1]).doc;
+    const effective = model.frameState(pageDoc, 1).find(state => state.id === 'v');
+    assert.equal(effective.x, 15); assert.equal(effective.w, 60);
+    assert.equal(model.frameState(pageDoc, 1).find(state => state.id === 's').text, 'Safe & welcome');
     assert.ok(logs.some((line) => /The layer .* is left out: videos 4 is not connected/.test(line)), logs.join('\n'));
     // the drawn chunks are removed at the end
     const ledger = await store.readLedger(sessionId);
     assert.ok(!ledger.some((entry) => entry.id === jobs[0].assetId), 'the chunk is removed');
 
     // a film longer than one chunk: two chunks joined
+    console.log('testExecute: short film checked; rendering two chunks');
     jobs.length = 0;
     const long = await def.execute(ctx, {}, registry.normalizeParams(def, { duration: '30', layers: { layers: [{ type: 'text', text: 'x', start: 0, duration: 5 }] } }));
     assert.equal(jobs.length, 2);

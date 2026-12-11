@@ -38,9 +38,16 @@
     }
     return { start: clamp(next, 0, Math.max(0, limit - duration)) / FPS };
   }
+  function moveKey(layer, at, delta) {
+    const original = (layer.keys || []).find(key => key.at === at);
+    if (!original) return { keys: layer.keys || [] };
+    const next = clamp(ticks(at) + ticks(delta), 0, ticks(layer.duration)) / FPS;
+    return { keys: model.normalizeKeys([...(layer.keys || []).filter(key => key.at !== at && key.at !== next), { ...original, at: next }], layer) };
+  }
+  function deleteKey(layer, at) { return { keys: (layer.keys || []).filter(key => key.at !== at) }; }
   function timecode(time) {
     const value = Math.max(0, ticks(time));
     return [Math.floor(value / (60 * FPS)), Math.floor(value / FPS) % 60, value % FPS].map(n => String(n).padStart(2, '0')).join(':');
   }
-  return { targets, snap, edit, timecode };
+  return { targets, snap, edit, moveKey, deleteKey, timecode };
 });
