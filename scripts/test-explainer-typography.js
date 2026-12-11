@@ -1409,7 +1409,7 @@ async function run(iso, eleven) {
     const id = created.id;
     const graph = JSON.parse(JSON.stringify(created.graph));
     Object.assign(graph.nodes.find((node) => node.id === 'n9').params, { resolution: '720p', fps: '30' });
-    await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
     const plan0 = await engine.plan(id, { mode: 'all', user: STAFF });
     assert.equal(plan0.valid, true, JSON.stringify(plan0.issues));
     assert.equal(plan0.nodes.n5.estimate, null, 'the voice has no price before the script is known');
@@ -1491,7 +1491,7 @@ async function run(iso, eleven) {
     const graph = JSON.parse(JSON.stringify(created.graph));
     Object.assign(graph.nodes.find((node) => node.id === 'n9').params, { resolution: '720p', fps: '30' });
     graph.nodes.find((node) => node.id === 'n1').params.prompt = OWN_TEXT;
-    await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
     const plan0 = await engine.plan(id, { mode: 'all', user: STAFF });
     assert.equal(plan0.valid, true, JSON.stringify(plan0.issues));
     const sentences = OWN_TEXT.split(/(?<=[.!?»])\s+/);

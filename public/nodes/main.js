@@ -40,6 +40,7 @@
     const def = state.reg.types.get(node.type);
     OCD.composer.open({
       nodeId,
+      getWorkflow: () => state.workflow,
       label: node.title || (def ? ui.typeLabel(def) : ''),
       getNode: () => graphLib.getNode(state.graph, nodeId),
       sources: () => runtime.runController.inspectorApi.composerSources(nodeId),
@@ -138,6 +139,8 @@
 
     runtime.canvas = OCD.canvas.createCanvas(runtime.dom.canvasHost, {
       minimap: runtime.dom.minimap,
+      getWorkflow: () => state.workflow,
+      onLocked: () => runtime.lockNotice(),
       onSelectionChange(selection) {
         state.selection = selection;
         refreshInspector();
@@ -220,6 +223,7 @@
     bus.on('sse', refreshComposer);
     bus.on('reconcile', refreshComposer);
     bus.on('workflow:close', () => OCD.composer && OCD.composer.current() && OCD.composer.current().close());
+    bus.on('workflow:open', () => OCD.composer && OCD.composer.current() && OCD.composer.current().close());
     // The timeline review follows the run (a clip that is made again, a run that ended) and closes with its node or workflow.
     const refreshTimeline = () => {
       const open = OCD.timelineUi && OCD.timelineUi.current();
@@ -240,6 +244,7 @@
         onParam: (nodeId, paramId, value, meta) => applyParams(nodeId, { [paramId]: value }, meta, `p:${nodeId}:${paramId}`),
         onParams: (nodeId, patch, meta, key) => applyParams(nodeId, patch, meta, `p:${nodeId}:${key || Object.keys(patch).join(',')}`),
         onTitle: (nodeId, title) => renameNode(nodeId, title),
+        onLock: (nodeId, locked) => runtime.setNodeLocks([nodeId], locked),
         onRemoveItemEdit: (nodeId, portId, index) => applyGraph({
           ...state.graph,
           nodes: state.graph.nodes.map((node) => node.id === nodeId ? OCD.itemEdits.withoutItemEdit(node, portId, index) : node)

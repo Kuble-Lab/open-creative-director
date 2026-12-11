@@ -778,7 +778,7 @@ async function main() {
 
       // a changed model is a new result (the cache key follows the params)
       const current = await wfStore.readWorkflow(workflow.id);
-      await wfStore.saveGraph(workflow.id, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'g2' ? { ...item, params: { model: NANO } } : item)) } });
+      await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'g2' ? { ...item, params: { model: NANO } } : item)) } });
       payloads.length = 0;
       const second = await engine.whenFinished(workflow.id, await engine.start(workflow.id, { mode: 'all', user: 'tester' }));
       assert.equal(second.status, 'completed');
@@ -827,7 +827,7 @@ async function main() {
       assert.equal(payloads.length, 0);
       // the same graph with a model that takes two is fine
       const current = await wfStore.readWorkflow(workflow.id);
-      await wfStore.saveGraph(workflow.id, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'e' ? { ...item, params: { model: NANO } } : item)) } });
+      await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'e' ? { ...item, params: { model: NANO } } : item)) } });
       assert.equal((await engine.plan(workflow.id, { mode: 'all' })).issues.some((issue) => issue.code === 'too_many_refs'), false);
     }
 

@@ -322,7 +322,7 @@ async function run(iso, eleven) {
   const id = created.id;
   const graph = JSON.parse(JSON.stringify(created.graph));
   Object.assign(graph.nodes.find((node) => node.id === 'n10').params, { resolution: '720p', fps: '30' });
-  await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+  await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
 
   const plan0 = await engine.plan(id, { mode: 'all', user: STAFF });
   assert.equal(plan0.valid, true, JSON.stringify(plan0.issues));

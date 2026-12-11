@@ -291,7 +291,7 @@ async function run(iso) {
     const graph = JSON.parse(JSON.stringify(workflow.graph));
     const params = (id, values) => Object.assign(graph.nodes.find((node) => node.id === id).params, values);
     await set({ params, owner: workflow.sessionId });
-    await flowStore.saveGraph(workflow.id, { baseRev: workflow.rev, graph });
+    await flowStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: workflow.rev, graph });
     return workflow;
   }
   const finish = async (workflow, request) => {

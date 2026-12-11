@@ -164,7 +164,7 @@ async function testStore() {
       // a parameter of an input node (asset picker "this workflow") and a text that carries the address
       const current = await wfStore.readWorkflow(wf.id);
       const nodes = current.graph.nodes.map((item) => (item.id === 'in' ? { ...item, params: { asset: { sessionId: wf.sessionId, assetId: param.assetId, file: param.file } } } : item));
-      await wfStore.saveGraph(wf.id, {
+      await wfStore.saveGraph(wf.id, { actor: { system: true },
         baseRev: current.rev,
         graph: { ...current.graph, nodes, notes: [{ id: 'n1', x: 0, y: 0, w: 100, h: 50, text: `see ${noted.url}` }] }
       });
@@ -622,7 +622,7 @@ async function testCache() {
     const setParams = async (id, nodeId, params) => {
       const current = await wfStore.readWorkflow(id);
       const nodes = current.graph.nodes.map((item) => (item.id === nodeId ? { ...item, params: { ...item.params, ...params } } : item));
-      await wfStore.saveGraph(id, { baseRev: current.rev, graph: { ...current.graph, nodes } });
+      await wfStore.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes } });
     };
     const ran = (nodeId) => env.calls.filter((call) => call.node === nodeId).map((call) => call.input);
     const reset = () => {

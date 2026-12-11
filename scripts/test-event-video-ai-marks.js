@@ -963,7 +963,7 @@ async function engineFlow(iso, patch) {
   params('n3', { prompt: BRIEF });
   params('n0', { length: '30', format: '9:16', event_type: 'party', mood: 'fast', language: 'de' });
   params('n10', { photo_motion: 'ai', max_ai_photos: 1 });
-  await flowStore.saveGraph(workflow.id, { baseRev: workflow.rev, graph });
+  await flowStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: workflow.rev, graph });
   const finish = async (request) => {
     const runId = await engine.start(workflow.id, { user: STAFF, ...request });
     const record = await engine.whenFinished(workflow.id, runId);

@@ -375,7 +375,7 @@ async function main() {
       assert.ok(Object.values(cleanPlan.nodes).every((entry) => entry.status === 'cached'), JSON.stringify(cleanPlan.nodes));
       const current = await wfStore.readWorkflow(wf.id);
       const changedNodes = current.graph.nodes.map((item) => (item.id === 'a' ? { ...item, params: { text: 'other' } } : item));
-      await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, nodes: changedNodes } });
+      await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: changedNodes } });
       const stalePlan = await engine.plan(wf.id, { mode: 'all' });
       for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) assert.equal(stalePlan.nodes[id].status, 'stale', id);
 
@@ -434,7 +434,7 @@ async function main() {
       const engine = makeEngine();
       const setText = async (text) => {
         const current = await wfStore.readWorkflow(wf.id);
-        await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 's' ? { ...item, params: { text } } : item)) } });
+        await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 's' ? { ...item, params: { text } } : item)) } });
       };
       await run(engine, wf.id, { mode: 'all' });
       await setText('snowman');
@@ -942,7 +942,7 @@ async function main() {
       // label is a UI-only param: changing it keeps the cache
       const current = await wfStore.readWorkflow(wf.id);
       const nodes = current.graph.nodes.map((item) => (item.id === 'out' ? { ...item, params: { label: 'Other' } } : item));
-      await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, nodes } });
+      await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes } });
       const again = await run(engine, wf.id, { mode: 'all' });
       assert.equal(again.nodes.out.status, 'cached');
     }
@@ -984,7 +984,7 @@ async function main() {
 
       // cancelling keeps what is finished as well
       env.state.failItem = null;
-      await wfStore.saveGraph(wf.id, { baseRev: (await wfStore.readWorkflow(wf.id)).rev, graph: { ...(await wfStore.readWorkflow(wf.id)).graph, nodes: (await wfStore.readWorkflow(wf.id)).graph.nodes.map((item) => (item.id === 'lst' ? { ...item, params: { n: 3 } } : item)) } });
+      await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: (await wfStore.readWorkflow(wf.id)).rev, graph: { ...(await wfStore.readWorkflow(wf.id)).graph, nodes: (await wfStore.readWorkflow(wf.id)).graph.nodes.map((item) => (item.id === 'lst' ? { ...item, params: { n: 3 } } : item)) } });
       env.state.failItem = 'item3';
       env.calls.length = 0;
       // forced: with the cache per item the three items of the shorter list are all found in the history, so only a forced
@@ -1020,7 +1020,7 @@ async function main() {
       // gamma to the front: only the edges of the input change places, the rest stays where it was
       const save = async (graph) => {
         const current = await wfStore.readWorkflow(wf.id);
-        await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, edges: graph.edges } });
+        await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, edges: graph.edges } });
       };
       const stored = (await wfStore.readWorkflow(wf.id)).graph;
       const moved = graphLib.moveInputEdge(reg, stored, 'j', 'items', 'e4', 'first');

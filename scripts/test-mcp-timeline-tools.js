@@ -119,7 +119,7 @@ async function main() {
     assert.equal(reapplied.run_request, null);
     const current = await store.readWorkflow(id);
     current.graph.nodes.find((entry) => entry.id === 'plan').params.token = 'v2';
-    await store.saveGraph(id, { baseRev: current.rev, graph: current.graph });
+    await store.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph });
     await run({ mode: 'selection', nodeIds: ['anim', 'lip'] });
     view = await call('get_timeline', { workflow_id: id, node_id: 'cut' });
     assert.equal(view.counts.stale_feedback, 2, 'the lipsync clip on the same still is stale too');

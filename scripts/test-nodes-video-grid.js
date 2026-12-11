@@ -510,7 +510,7 @@ async function testWithFfmpeg() {
       created.push(wf.id);
       const own = {};
       for (const [name, value] of [['red', red], ['green', green], ['blue', blue]]) own[name] = await assets.copyAsset(sessionId, value.assetId, wf.sessionId);
-      const saved = await wfStore.saveGraph(wf.id, {
+      const saved = await wfStore.saveGraph(wf.id, { actor: { system: true },
         baseRev: wf.rev,
         graph: {
           nodes: [
@@ -550,7 +550,7 @@ async function testWithFfmpeg() {
       assert.equal(cached.nodes.n5.status, 'cached');
 
       // two videos only and a wrong count are reported before the run
-      await wfStore.saveGraph(wf.id, {
+      await wfStore.saveGraph(wf.id, { actor: { system: true },
         baseRev: saved.rev,
         graph: {
           nodes: [node('n1', 'input.video', { asset: own.red }), node('n5', 'video.grid', {}, 400)],

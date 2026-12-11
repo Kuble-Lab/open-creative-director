@@ -297,6 +297,7 @@
     }
 
     const cardContext = {
+      get workflow() { return opts.getWorkflow ? opts.getWorkflow() : null; },
       get reg() {
         return reg;
       },
@@ -334,7 +335,7 @@
           ui.applySlots(state, slots.get(node.id));
           pendingMeasure.add(node.id);
           changed.add(node.id);
-        } else if (state.node !== node || state.connSig !== connSig) {
+        } else if (state.node !== node || state.connSig !== connSig || state.readOnly !== graphLib.locks.isLockedFor(node, cardContext.workflow)) {
           const rebuilt = ui.updateCard(state, node, connected, cardContext);
           state.connSig = connSig;
           if (rebuilt) {
@@ -746,6 +747,10 @@
       const card = portEl.closest('.nv-node');
       if (!card || !reg) return;
       const nodeId = card.dataset.id;
+      if (graphLib.locks.isLockedFor(graphLib.getNode(graph, nodeId), cardContext.workflow)) {
+        if (opts.onLocked) opts.onLocked();
+        return;
+      }
       const direction = portEl.dataset.dir;
       const portId = portEl.dataset.port;
       let anchor = { dir: direction, node: nodeId, port: portId };
@@ -754,6 +759,10 @@
         const incoming = graph.edges.filter((edge) => edge.to.node === nodeId && edge.to.port === portId);
         if (incoming.length) {
           const edge = incoming[incoming.length - 1];
+          if (graphLib.locks.edgeTouchesLock(graph, edge, cardContext.workflow)) {
+            if (opts.onLocked) opts.onLocked();
+            return;
+          }
           edgeId = edge.id;
           anchor = { dir: 'out', node: edge.from.node, port: edge.from.port };
         }

@@ -2630,7 +2630,7 @@ async function main() {
       assert.equal(fits.nodes.v1.status, 'stale', JSON.stringify(fits.issues));
       const before = await wfStore.readWorkflow(limited.id);
       const other = before.graph.nodes.map((item) => (item.id === 'v1' ? { ...item, params: { model: 'grok_like' } } : item));
-      await wfStore.saveGraph(limited.id, { baseRev: before.rev, graph: { ...before.graph, nodes: other } });
+      await wfStore.saveGraph(limited.id, { actor: { system: true }, baseRev: before.rev, graph: { ...before.graph, nodes: other } });
       assert.equal((await wfStore.readWorkflow(limited.id)).graph.edges.length, 3, 'the connections stay');
       const over = await engine.plan(limited.id, { mode: 'all' });
       assert.equal(over.valid, false);
@@ -2644,14 +2644,14 @@ async function main() {
       assert.equal(calls.filter((call) => call.name.endsWith('_batch') || call.name.startsWith('generate')).length, 0, 'nothing was submitted');
       // the same graph with a model that takes more is valid again, without touching the connections
       const back = await wfStore.readWorkflow(limited.id);
-      await wfStore.saveGraph(limited.id, { baseRev: back.rev, graph: { ...back.graph, nodes: back.graph.nodes.map((item) => (item.id === 'v1' ? { ...item, params: { model: 'four_refs' } } : item)) } });
+      await wfStore.saveGraph(limited.id, { actor: { system: true }, baseRev: back.rev, graph: { ...back.graph, nodes: back.graph.nodes.map((item) => (item.id === 'v1' ? { ...item, params: { model: 'four_refs' } } : item)) } });
       assert.equal((await engine.plan(limited.id, { mode: 'all' })).nodes.v1.status, 'stale');
 
       // A cold or expired catalogue must not let the run through: the engine loads the model of the nodes before it judges
       // (plan and start). Measured before: plan valid, POST /runs accepted, execute failed after paid nodes had run.
       {
         const current = await wfStore.readWorkflow(limited.id);
-        await wfStore.saveGraph(limited.id, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'v1' ? { ...item, params: { model: 'grok_like' } } : item)) } });
+        await wfStore.saveGraph(limited.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'v1' ? { ...item, params: { model: 'grok_like' } } : item)) } });
         catalogLib.clearCache();
         assert.equal(catalogLib.peekModel('grok_like'), null, 'the cache is cold');
         calls.length = 0;
@@ -2989,7 +2989,7 @@ async function main() {
       // estimate = last actual cost of the node type in this workflow, scaled by count
       const current = await wfStore.readWorkflow(wf.id);
       const changed = current.graph.nodes.map((item) => (item.id === 'n3' ? { ...item, params: { aspect_ratio: '9:16', count: 1 } } : item));
-      await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, nodes: changed } });
+      await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: changed } });
       const planCount1 = await engine.plan(wf.id, { mode: 'node', nodeIds: ['n3'] });
       assert.equal(planCount1.nodes.n3.status, 'stale');
       assert.ok(Math.abs(planCount1.nodes.n3.estimate.usd - 0.04) < 1e-9);

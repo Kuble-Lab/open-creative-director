@@ -220,7 +220,7 @@ async function testEngine(env) {
   };
   const change = async (id, update) => {
     const wf = await store.readWorkflow(id);
-    await store.saveGraph(id, { baseRev: wf.rev, graph: { ...wf.graph, nodes: wf.graph.nodes.map(update) } });
+    await store.saveGraph(id, { actor: { system: true }, baseRev: wf.rev, graph: { ...wf.graph, nodes: wf.graph.nodes.map(update) } });
   };
   try {
     const { workflow } = await store.createWorkflow({ name: 'Item edits', graph: {

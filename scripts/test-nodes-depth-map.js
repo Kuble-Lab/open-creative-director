@@ -347,7 +347,7 @@ async function main() {
       const source = await upload('.png', grayPng(), { owner: workflow.sessionId });
       const current = await wfStore.readWorkflow(workflow.id);
       const node = (id, type, params = {}, x = 0) => ({ id, type, typeVersion: 1, x, y: 0, params });
-      await wfStore.saveGraph(workflow.id, {
+      await wfStore.saveGraph(workflow.id, { actor: { system: true },
         baseRev: current.rev,
         graph: {
           nodes: [
@@ -372,7 +372,7 @@ async function main() {
       assert.equal(plan.issues.filter((issue) => issue.level === 'warning').length, 0, 'the depth map is connected: no warning');
       // switched off: free in the plan, the zoom node (optional depth input) runs without a map and falls back, a run costs nothing
       const savedGraph = await wfStore.readWorkflow(workflow.id);
-      await wfStore.saveGraph(workflow.id, {
+      await wfStore.saveGraph(workflow.id, { actor: { system: true },
         baseRev: savedGraph.rev,
         graph: { ...savedGraph.graph, nodes: savedGraph.graph.nodes.map((item) => (item.id === 'd' ? { ...item, params: { enabled: false } } : item)) }
       });

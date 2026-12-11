@@ -134,7 +134,7 @@ async function testListCache() {
 
     // a change on disk shows at once
     const { workflow } = await wfStore.getWorkflow(two.workflow.id);
-    await wfStore.saveGraph(two.workflow.id, { baseRev: workflow.rev, graph: workflow.graph, name: 'Beta renamed' });
+    await wfStore.saveGraph(two.workflow.id, { actor: { system: true }, baseRev: workflow.rev, graph: workflow.graph, name: 'Beta renamed' });
     const renamed = (await wfStore.listWorkflows()).find((item) => item.id === two.workflow.id);
     assert.equal(renamed.name, 'Beta renamed');
     assert.deepEqual((await wfStore.listWorkflows({ q: 'renamed' })).map((item) => item.id), [two.workflow.id]);
