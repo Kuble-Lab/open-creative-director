@@ -347,6 +347,7 @@ const COST_TYPE_KEYS = {
   motion: 'costs.motion',
   brain: 'costs.brain',
   juice: 'costs.juice',
+  openai: 'costs.openai',
   vivix: 'costs.vivix',
   higgsfield: 'costs.higgsfield',
   speech: 'costs.speech',

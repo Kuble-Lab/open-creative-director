@@ -727,3 +727,9 @@
     transition: none;
   }
 }
+
+.nv-tl-findings { max-height: 12vh; overflow: auto; }
+.nv-tl-finding { padding: 6px 10px; font-size: 12px; overflow-wrap: anywhere; }
+.nv-tl-finding .nv-btn { display: block; margin-top: 4px; }
+.nv-tl-finding[data-severity='error'], .nv-tl-clip[data-severity='error'] { border-left: 4px solid #ef4444; }
+.nv-tl-finding[data-severity='warning'], .nv-tl-clip[data-severity='warning'] { border-left: 4px solid #facc15; }
