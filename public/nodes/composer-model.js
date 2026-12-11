@@ -861,6 +861,11 @@
     canvasSize,
     normalizeLayer,
     normalizeComposition,
+    // Shared normalization and identity helpers for the time-based Video Composer.
+    isObject,
+    numberIn,
+    intIn,
+    freeId,
     newLayer,
     layerSummary,
     boxPx,
