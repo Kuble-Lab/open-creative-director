@@ -530,6 +530,7 @@
           item.classList.add('has-edit');
           const area = el('textarea', { class: 'nv-input nv-textarea nv-scene-edit', rows: 4, spellcheck: 'true', maxlength: 1500, 'aria-label': ui.T('nodes.scenes.editText', { n: row.number }), title: ui.T('nodes.scenes.editHint') });
           area.value = edit.value;
+          area.disabled = graphLib.locks.isLockedFor(graphLib.getNode(current.graph, edit.nodeId), current.workflow);
           const save = (value) => {
             const next = OCD.sceneTable.withEdit(data.edits, edit, value);
             if (JSON.stringify(next) === JSON.stringify(data.edits || {})) {
@@ -548,7 +549,7 @@
             meta.append(el('span', { class: `nv-badge nv-scene-edited ${edit.pending ? 'is-redo' : ''}`.trim(), text: ui.T(edit.pending ? 'nodes.scenes.editPending' : 'nodes.scenes.edited'), title: edit.pending ? ui.T('nodes.scenes.editPendingHint') : '' }));
           }
           if (edit.changed) {
-            const reset = el('button', { type: 'button', class: 'nv-scene-reset', title: edit.original, text: ui.T('nodes.scenes.editReset') });
+            const reset = el('button', { type: 'button', class: 'nv-scene-reset', disabled: area.disabled, title: edit.original, text: ui.T('nodes.scenes.editReset') });
             reset.addEventListener('click', () => save(''));
             meta.append(reset);
           }
@@ -558,7 +559,7 @@
         if (row.itemEdit) {
           meta.append(el('span', { class: 'nv-badge nv-scene-edited', text: ui.T(row.itemEdit.stale ? 'nodes.scenes.itemEditStale' : 'nodes.scenes.itemEdited') }));
           if (cb.onRemoveItemEdit) {
-            const reset = el('button', { type: 'button', class: 'nv-scene-reset', disabled: data.busy, text: ui.T('nodes.scenes.itemEditRemove') });
+            const reset = el('button', { type: 'button', class: 'nv-scene-reset', disabled: data.busy || graphLib.locks.isLockedFor(graphLib.getNode(current.graph, nodeId), current.workflow), text: ui.T('nodes.scenes.itemEditRemove') });
             reset.addEventListener('click', () => cb.onRemoveItemEdit(nodeId, row.itemEdit.port, row.index));
             meta.append(reset);
           }
@@ -712,7 +713,7 @@
           const source = ctx.graph.nodes.find((n) => n.id === edge.from.node);
           const chip = el('span', { class: 'nv-conn-chip' });
           chip.append(el('span', { text: source ? `${nodeTitle(source, reg)} · ${ui.portLabel(edge.from.port)}` : edge.from.node }));
-          const drop = el('button', { type: 'button', class: 'nv-icon-btn', title: ui.T('nodes.inspector.disconnect'), 'aria-label': ui.T('nodes.inspector.disconnect') }, ui.icon('x', 11));
+          const drop = el('button', { type: 'button', class: 'nv-icon-btn', disabled: graphLib.locks.edgeTouchesLock(ctx.graph, edge, ctx.workflow), title: ui.T('nodes.inspector.disconnect'), 'aria-label': ui.T('nodes.inspector.disconnect') }, ui.icon('x', 11));
           drop.addEventListener('click', () => cb.onDisconnect && cb.onDisconnect(edge.id));
           chip.append(drop);
           targets.append(chip);
@@ -847,6 +848,7 @@
       const node = ctx.graph.nodes.find((n) => n.id === [...ctx.selection.nodes][0]);
       const def = reg.types.get(node.type);
       const frag = el('div', { class: 'nv-insp-body' });
+      const readOnly = graphLib.locks.isLockedFor(node, ctx.workflow);
       const head = el('div', { class: 'nv-insp-head' });
       const chip = el('span', { class: 'nv-node-icon', dataset: { cat: def?.category || 'unknown' } });
       chip.append(ui.categoryIcon(def ? def.category : 'unknown', 16));
@@ -859,11 +861,21 @@
         placeholder: def ? ui.typeLabel(def) : node.type
       });
       titleInput.value = node.title || '';
+      titleInput.disabled = readOnly;
       titleInput.addEventListener('input', () => cb.onTitle && cb.onTitle(node.id, titleInput.value, { commit: false }));
       titleInput.addEventListener('change', () => cb.onTitle && cb.onTitle(node.id, titleInput.value, { commit: true }));
       titleWrap.append(titleInput, el('div', { class: 'nv-insp-sub', text: def ? `${ui.categoryLabel(def.category)} · ${node.type}` : node.type }));
-      head.append(chip, titleWrap);
+      const lockLabel = ui.T(graphLib.locks.isLocked(node) ? 'nodes.lock.unlock' : 'nodes.lock.lock');
+      const lockButton = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-insp-lock',
+        disabled: !graphLib.locks.canManage(ctx.workflow),
+        title: graphLib.locks.canManage(ctx.workflow) ? lockLabel : ui.T('nodes.lock.manageOnly'),
+        'aria-label': lockLabel
+      }, ui.icon(graphLib.locks.isLocked(node) ? 'lock' : 'unlock', 14), el('span', { text: lockLabel }));
+      lockButton.addEventListener('click', () => cb.onLock && cb.onLock(node.id, !graphLib.locks.isLocked(node)));
+      head.append(chip, titleWrap, lockButton);
       frag.append(head);
+      if (readOnly) frag.append(el('div', { class: 'nv-notice is-warn nv-lock-notice', role: 'status' }, ui.icon('lock', 14),
+        el('span', { text: ui.T(node.locked?.by ? 'nodes.lock.noticeBy' : 'nodes.lock.notice', { by: node.locked?.by || '' }) })));
       widgets.set('__title', { set: (value) => { if (document.activeElement !== titleInput) titleInput.value = value || ''; } });
 
       runRefs = null;
@@ -1018,9 +1030,14 @@
           }
           fields.append(block);
         }
+        if (readOnly) ui.readOnlyControls(fields, { allowComposer: true });
         frag.append(section(ui.T('nodes.inspector.params'), fields.children.length ? fields : el('div', { class: 'nv-hint', text: ui.T('nodes.inspector.noParams') })));
 
-        if (cb.app && node.type === 'output.result') frag.append(appOutputSection(node));
+        if (cb.app && node.type === 'output.result') {
+          const appSection = appOutputSection(node);
+          if (readOnly) ui.readOnlyControls(appSection);
+          frag.append(appSection);
+        }
 
         // What the node is for, an example, tips, ports and cost (node-help.js); collapsible, the state is remembered.
         if (cb.help) frag.append(cb.help.section(node.type));
@@ -1202,7 +1219,7 @@
           const outCount = graphLib.outgoingEdges(ctx.graph, node.id).length;
           const modelReady = model ? ui.peekModelDetail(model)?.state : '';
           const exposure = cb.app ? cb.app.signature(node.id) : '';
-          parts.push(node.id, node.type, visible.join(','), connected.join(','), model, variant, modelReady, outCount, sources.join(','), exposure, JSON.stringify(node.itemEdits || {}));
+          parts.push(JSON.stringify(node.locked || null), ctx.workflow?.canManage, node.id, node.type, visible.join(','), connected.join(','), model, variant, modelReady, outCount, sources.join(','), exposure, JSON.stringify(node.itemEdits || {}));
         }
       } else if (sel.notes.size === 1 && sel.nodes.size === 0) {
         parts.push([...sel.notes][0]);

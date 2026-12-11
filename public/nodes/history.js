@@ -71,16 +71,17 @@
       return index >= 0 && index < entries.length - 1;
     }
 
-    function undo() {
-      if (!canUndo()) return null;
+    // A rejected restoration leaves both the history cursor and redo branch untouched.
+    function undo(allow) {
+      if (!canUndo() || (allow && !allow(JSON.parse(entries[index - 1].json)))) return null;
       index -= 1;
       revision += 1;
       lastKey = null;
       return JSON.parse(entries[index].json);
     }
 
-    function redo() {
-      if (!canRedo()) return null;
+    function redo(allow) {
+      if (!canRedo() || (allow && !allow(JSON.parse(entries[index + 1].json)))) return null;
       index += 1;
       revision += 1;
       lastKey = null;

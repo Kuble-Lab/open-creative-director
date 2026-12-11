@@ -10189,3 +10189,9 @@ button.nv-scene-preview:focus-visible {
 .nv-cmp-split-form { display: grid; gap: 10px; }
 .nv-cmp-split-form .nv-field { display: grid; gap: 4px; }
 .nv-cmp.is-busy .nv-cmp-stage { cursor: progress; }
+
+/* Node locks use the same compact outline icons as the other card actions. */
+.nv-node-lock { display: inline-flex; align-items: center; color: var(--nv-text-muted, #888); flex: 0 0 auto; }
+.nv-node-lock.hidden { display: none; }
+.nv-insp-lock { flex: 0 0 auto; }
+.nv-lock-notice { margin-bottom: 12px; }

@@ -41,6 +41,7 @@
   }
 
   function addNodeAt(type, world, options = {}) {
+    if (options.anchor && blockedNode(options.anchor.node)) return null;
     const spot = options.exact ? { x: graphLib.snap(world.x, 8), y: graphLib.snap(world.y, 8) } : freeSpot(world.x, world.y);
     const out = graphLib.addNode(state.reg, state.graph, type, { x: spot.x, y: spot.y, params: options.params, reserved: state.reserved });
     reserveId(out.node.id);
@@ -64,15 +65,35 @@
     return out.node;
   }
 
+  function setNodeLocks(ids, locked) {
+    if (!graphLib.locks.canManage(state.workflow)) return runtime.lockNotice();
+    const selected = new Set(ids);
+    applyGraph({ ...state.graph, nodes: state.graph.nodes.map((node) => {
+      if (!selected.has(node.id) || graphLib.locks.isLocked(node) === locked) return node;
+      const next = { ...node };
+      // The server replaces these provisional values with its own identity and timestamp.
+      if (locked) next.locked = { by: global.OCAccess?.me?.().email || '', at: new Date().toISOString() };
+      else delete next.locked;
+      return next;
+    }) }, { history: 'lock' });
+  }
+
   function deleteSelection() {
     if (state.selection.edge && !hasSelection()) {
       applyGraph(graphLib.disconnect(state.graph, state.selection.edge), { history: 'disconnect' });
       return;
     }
     if (!hasSelection()) return;
-    const next = graphLib.removeSelection(state.graph, selectionIds());
-    setSelection({ nodes: [], notes: [], groups: [], edge: null });
-    applyGraph(next, { history: 'delete' });
+    const ids = selectionIds();
+    // Deleting a neighbour also removes an edge of the locked node, so keep that neighbour too.
+    const protectedIds = new Set(state.graph.nodes.filter((node) => graphLib.locks.isLockedFor(node, state.workflow)).map((node) => node.id));
+    const retained = ids.nodes.filter((id) => protectedIds.has(id) || state.graph.edges.some((edge) =>
+      (edge.from.node === id && protectedIds.has(edge.to.node)) || (edge.to.node === id && protectedIds.has(edge.from.node))));
+    const removable = ids.nodes.filter((id) => !retained.includes(id));
+    const next = graphLib.removeSelection(state.graph, { ...ids, nodes: removable });
+    if (retained.length) runtime.lockNotice('nodes.lock.deleteKept', { count: retained.length });
+    if (!removable.length && !ids.notes.length && !ids.groups.length) return;
+    if (applyGraph(next, { history: 'delete' })) setSelection({ nodes: retained, notes: [], groups: [], edge: null });
   }
 
   function duplicateSelection() {
@@ -153,7 +174,14 @@
     if (failed) ui.toast(ui.T('nodes.toast.assetsNotCopied', { count: failed }), { kind: 'warn' });
   }
 
+  function blockedNode(nodeId) {
+    if (!graphLib.locks.isLockedFor(graphLib.getNode(state.graph, nodeId), state.workflow)) return false;
+    runtime.lockNotice();
+    return true;
+  }
+
   function applyParams(nodeId, patch, meta = {}, key) {
+    if (blockedNode(nodeId)) return;
     const node = graphLib.getNode(state.graph, nodeId);
     if (!node) return;
     let next = graphLib.setParams(state.graph, nodeId, patch);
@@ -211,6 +239,7 @@
 
   // Moves the text of an embedded prompt field into its own Prompt node (one undo step).
   function extractPrompt(nodeId, portId) {
+    if (blockedNode(nodeId)) return;
     if (!state.workflow || !state.reg) return;
     const result = graphLib.extractTextParamToNode(state.reg, state.graph, nodeId, portId, { sizes: runtime.canvas.getSizes(), reserved: state.reserved });
     if (result.error) {
@@ -234,6 +263,7 @@
   // (one undo step). The person edits the text there; nothing is run. Takes any node with one text result (the song text of
   // the music nodes, a language-model answer …); run.js offers it in the menu of the node and in the inspector.
   function adoptTextResult(nodeId, portId, text) {
+    if (blockedNode(nodeId)) return;
     if (!state.workflow || !state.reg) return null;
     const result = graphLib.adoptTextAsPrompt(state.reg, state.graph, nodeId, portId, text, { sizes: runtime.canvas.getSizes(), reserved: state.reserved });
     if (result.error) {
@@ -255,6 +285,7 @@
   // Turns free text in the HTML field of a Motion graphics node into Prompt -> Motion HTML writer -> Motion graphics
   // (one undo step). Nothing is run: the writer is a paid node and asks for confirmation when the user starts the run.
   function convertMotionHtml(nodeId) {
+    if (blockedNode(nodeId)) return;
     if (!state.workflow || !state.reg) return;
     const result = graphLib.convertMotionHtmlToWriter(state.reg, state.graph, nodeId, { sizes: runtime.canvas.getSizes(), reserved: state.reserved });
     if (result.error) {
@@ -278,10 +309,12 @@
   }
 
   function renameNode(nodeId, title) {
+    if (blockedNode(nodeId)) return;
     applyGraph(graphLib.setTitle(state.graph, nodeId, title), { history: 'rename', key: `t:${nodeId}` });
   }
 
   function connectEdge(from, to, meta = {}) {
+    if (blockedNode(from.node) || blockedNode(to.node)) return;
     let graph = state.graph;
     if (meta.replaceEdge) graph = graphLib.disconnect(graph, meta.replaceEdge);
     const result = graphLib.connect(state.reg, graph, from, to, { reserved: state.reserved });
@@ -327,16 +360,23 @@
 
   function undo() {
     const previous = state.history.current();
-    const snapshot = state.history.undo();
+    const snapshot = state.history.undo(canRestore);
     if (snapshot) restoreSnapshot(snapshot, previous && previous.assistantApp ? previous.assistantApp.before : undefined);
   }
 
   function redo() {
-    const snapshot = state.history.redo();
+    const snapshot = state.history.redo(canRestore);
     if (snapshot) restoreSnapshot(snapshot);
   }
 
+  function canRestore(snapshot) {
+    if (!graphLib.locks.lockViolation(state.graph, graphLib.withContent(state.graph, snapshot), state.workflow)) return true;
+    runtime.lockNotice('nodes.lock.historyBlocked');
+    return false;
+  }
+
   function restoreSnapshot(snapshot, appOverride) {
+    if (!canRestore(snapshot)) return;
     const app = appOverride || (snapshot.assistantApp && snapshot.assistantApp.after);
     if (app && state.workflow) {
       state.workflow.app = runtime.normalizeApp(app);
@@ -425,7 +465,7 @@
 
 
   Object.assign(runtime, {
-    viewCenter, pointerWorld, freeSpot, addNodeAt, deleteSelection, duplicateSelection, copySelection,
+    viewCenter, pointerWorld, freeSpot, addNodeAt, setNodeLocks, deleteSelection, duplicateSelection, copySelection,
     readClipboard, pasteClipboard, rehomeAssets, applyParams, limitNotices, noticeModelLimits,
     onModelCapabilities, extractPrompt, adoptTextResult, convertMotionHtml, renameNode, connectEdge,
     groupSelected, addNoteAt, moveSelectionBy, selectAll, undo, redo, restoreSnapshot, openPalette,

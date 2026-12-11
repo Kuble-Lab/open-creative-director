@@ -6,6 +6,18 @@
 // Dynamic content (Higgsfield model names and parameters, LLM model ids, voices) is shown raw.
 (function (global) {
   const rows = [
+    ["nodes.lock.lock", "Sperren", "Lock", "Bloquear"],
+    ["nodes.lock.unlock", "Entsperren", "Unlock", "Desbloquear"],
+    ["nodes.lock.locked", "Gesperrt", "Locked", "Bloqueado"],
+    ["nodes.lock.by", "Gesperrt von {by}", "Locked by {by}", "Bloqueado por {by}"],
+    ["nodes.lock.manageOnly", "Nur Besitzer oder Admin können Sperren ändern.", "Only the owner or an admin can change locks.", "Solo el propietario o un administrador pueden cambiar los bloqueos."],
+    ["nodes.lock.noticeBy", "Gesperrt von {by}. Nur Besitzer oder Admin können entsperren.", "Locked by {by}. Only the owner or an admin can unlock.", "Bloqueado por {by}. Solo el propietario o un administrador pueden desbloquear."],
+    ["nodes.lock.notice", "Gesperrt. Nur Besitzer oder Admin können entsperren.", "Locked. Only the owner or an admin can unlock.", "Bloqueado. Solo el propietario o un administrador pueden desbloquear."],
+    ["nodes.lock.blocked", "Diese Änderung betrifft einen gesperrten Node oder eine gesperrte Ebene. Nur Besitzer oder Admin können die Sperre ändern.", "This change affects a locked node or layer. Only the owner or an admin can change the lock.", "Este cambio afecta a un nodo o una capa bloqueados. Solo el propietario o un administrador pueden cambiar el bloqueo."],
+    ["nodes.lock.deleteKept", "{count} Nodes bleiben erhalten: Sie sind gesperrt oder mit einem gesperrten Node verbunden. Die übrige Auswahl wurde gelöscht.", "Kept {count} nodes: they are locked or connected to a locked node. The rest of the selection was deleted.", "Se conservan {count} nodos: están bloqueados o conectados a un nodo bloqueado. Se ha eliminado el resto de la selección."],
+    ["nodes.lock.rejected", "Der Server hat eine Änderung an einem gesperrten Node oder einer Ebene abgelehnt. Der Workflow wird neu geladen; lokale Änderungen werden verworfen.", "The server refused a change to a locked node or layer. Reloading the workflow and discarding local changes.", "El servidor ha rechazado un cambio en un nodo o una capa bloqueados. Se vuelve a cargar el flujo y se descartan los cambios locales."],
+    ["nodes.lock.historyBlocked", "Rückgängig/Wiederholen abgebrochen: Dieser Schritt würde einen gesperrten Node oder eine gesperrte Ebene ändern.", "Undo/redo stopped: this step would change a locked node or layer.", "Deshacer/rehacer cancelado: este paso cambiaría un nodo o una capa bloqueados."],
+
     ["nodes.portdesc.layers", "Bild-Ebenen in Reihenfolge von hinten nach vorne, als Liste.", "Image layers in back-to-front order, as a list.", "Capas de imagen de atrás hacia delante, como lista."],
     ["nodes.option.", "Bisheriger Wert", "Saved value", "Valor guardado"],
     ["nodes.type.image.layers.label", "In Ebenen zerlegen", "Split into layers", "Separar en capas"],

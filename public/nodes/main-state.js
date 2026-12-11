@@ -165,8 +165,16 @@
     );
   }
 
+  function lockNotice(key = 'nodes.lock.blocked', values = {}) {
+    ui.toast(ui.T(key, values), { kind: 'warn' });
+  }
+
   // Applies a new graph. meta: { history: label|false, key: coalesceKey, render: bool }.
   function applyGraph(next, meta = {}) {
+    if (graphLib.locks.lockViolation(state.graph, next, state.workflow)) {
+      lockNotice();
+      return false;
+    }
     OCD.inspector.warnApprovalChanges(state.graph, next, state.results);
     state.graph = next;
     if (meta.render !== false) canvas.render(next);
@@ -180,6 +188,7 @@
     scheduleAppMarks();
     updateStart();
     bus.emit('graph', state.graph);
+    return true;
   }
 
   function markDirty() {
@@ -263,7 +272,20 @@
         if (state.workflow && state.workflow.id === wf.id) {
           state.dirtyContent = state.dirtyContent || hadContent;
           state.dirtyViewport = true;
-          if (error.status === 409 || error.code === 'REV_CONFLICT') {
+          if (error.code === 'NODE_LOCKED') {
+            // Do not retry or offer overwrite for a permission rejection. Keep the conflict until reload succeeds.
+            state.conflict = { source: 'lock' };
+            clearTimeout(state.saveTimer);
+            clearTimeout(state.retryTimer);
+            state.dirtyContent = false;
+            state.dirtyViewport = false;
+            setSaveState('conflict');
+            showBanner({ kind: 'warn', text: ui.T('nodes.lock.rejected'), actions: [
+              { label: ui.T('nodes.banner.reload'), onClick: () => reloadWorkflow() }
+            ] });
+            lockNotice('nodes.lock.rejected');
+            try { await reloadWorkflow(); } catch (_) { /* the reload action remains available */ }
+          } else if (error.status === 409 || error.code === 'REV_CONFLICT') {
             enterConflict('save', error.rev);
           } else if (error.status === 404 && global.OCAccess && global.OCAccess.isActive()) {
             handleAccessLost();
@@ -336,11 +358,10 @@
   async function reloadWorkflow() {
     if (!state.workflow) return;
     const id = state.workflow.id;
-    state.conflict = null;
     state.dirtyContent = false;
     state.dirtyViewport = false;
-    hideBanner();
     await loadWorkflow(id, { force: true });
+    if (state.workflow?.id === id && !state.conflict) hideBanner();
   }
 
   /* ---------- workflow list ---------- */
@@ -402,7 +423,7 @@
     graphLib, historyLib, api, ui, archiveUi, el, LS_LAST, LS_CLIPBOARD, LS_DRAWER, LS_INSPECTOR,
     LS_ASSISTANT_MODEL, SS_RETURN, SAVE_DELAY, VIEWPORT_SAVE_DELAY, MAX_IMPORT_BYTES, PASTE_OFFSET,
     listeners, bus, extensions, lsGet, lsSet, ssGet, ssSet, state, selectionIds, hasSelection,
-    setSelection, updateUndoButtons, refreshInspector, applyGraph, markDirty, reserveId, setSaveState,
+    setSelection, updateUndoButtons, refreshInspector, applyGraph, lockNotice, markDirty, reserveId, setSaveState,
     scheduleSave, KEEPALIVE_MAX_CHARS, savePayload, flushSave, showBanner, hideBanner, enterConflict,
     overwriteConflict, reloadWorkflow, SHARING_KEYS, sharingFields, updateListEntry, loadList,
     reloadListForTeams

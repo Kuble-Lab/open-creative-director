@@ -667,6 +667,50 @@
     return { x: x * viewport.zoom + viewport.x, y: y * viewport.zoom + viewport.y };
   }
 
+  /* ---------- editor lock policy ---------- */
+
+  const canManage = (workflow) => workflow?.canManage !== false;
+  const isLocked = (node) => Boolean(node && (node.locked === true || isPlainObject(node.locked)));
+  const isLockedFor = (node, workflow) => !canManage(workflow) && isLocked(node);
+  const stable = (value) => JSON.stringify(value, (_key, item) => isPlainObject(item)
+    ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
+  const same = (a, b) => stable(a) === stable(b);
+  const edgeTouchesLock = (graph, edge, workflow) => Boolean(edge && [edge.from.node, edge.to.node]
+    .some((id) => isLockedFor(getNode(graph, id), workflow)));
+
+  // A locked layer also keeps its place in the stack. Moving another layer past it is refused.
+  function layersChanged(before, after) {
+    const a = before || [];
+    const b = after || [];
+    return a.some((layer, index) => layer.locked && (!same(layer, b[index]))) ||
+      b.some((layer) => layer.locked && !a.some((old) => old.id === layer.id && old.locked));
+  }
+
+  // Return the first protected node touched by an edit; canvas positions remain editable.
+  // This boundary deliberately protects all params in the editor; Design App inputs have their own editing path.
+  function lockViolation(before, after, workflow) {
+    if (canManage(workflow)) return null;
+    const oldNodes = new Map(before.nodes.map((node) => [node.id, node]));
+    const newNodes = new Map(after.nodes.map((node) => [node.id, node]));
+    const contentOf = ({ x, y, ...content }) => content;
+    const edgesAt = (graph, id) => graph.edges.filter((edge) => edge.from.node === id || edge.to.node === id)
+      .map((edge) => [edge.from, edge.to]);
+    for (const node of before.nodes) {
+      const next = newNodes.get(node.id);
+      if (isLocked(node) && (!next || !same(contentOf(node), contentOf(next)) || !same(edgesAt(before, node.id), edgesAt(after, node.id)))) return node;
+      // Removing an open Composer remains allowed; changing its locked layers does not.
+      if (next) {
+        for (const key of new Set([...Object.keys(node.params || {}), ...Object.keys(next.params || {})])) {
+          if (layersChanged(node.params?.[key]?.layers, next.params?.[key]?.layers)) return node;
+        }
+      }
+    }
+    for (const node of after.nodes) if (isLocked(node) && !isLocked(oldNodes.get(node.id))) return node;
+    return null;
+  }
+
+  const locks = { canManage, isLocked, isLockedFor, edgeTouchesLock, layersChanged, lockViolation };
+
   /* ---------- clipboard, duplicate ---------- */
 
   const CLIPBOARD_FORMAT = 'ocd.clipboard';
@@ -676,7 +720,7 @@
     const nodeIds = new Set(selection.nodes || []);
     const noteIds = new Set(selection.notes || []);
     const groupIds = new Set(selection.groups || []);
-    const nodes = graph.nodes.filter((node) => nodeIds.has(node.id));
+    const nodes = graph.nodes.filter((node) => nodeIds.has(node.id)).map(unlockedCopy);
     const notes = graph.notes.filter((note) => noteIds.has(note.id));
     const groups = graph.groups.filter((group) => groupIds.has(group.id));
     if (!nodes.length && !notes.length && !groups.length) return null;
@@ -700,6 +744,15 @@
     });
   }
 
+  function unlockedCopy(source) {
+    const node = clone(source);
+    delete node.locked;
+    for (const value of Object.values(node.params || {})) {
+      if (Array.isArray(value?.layers)) for (const layer of value.layers) delete layer.locked;
+    }
+    return node;
+  }
+
   function isClipboard(value) {
     return isPlainObject(value) && value.format === CLIPBOARD_FORMAT && Array.isArray(value.nodes);
   }
@@ -716,7 +769,7 @@
     for (const source of (clip.nodes || []).slice(0, MAX_NODES)) {
       const id = draw('n');
       idMap[source.id] = id;
-      nodes.push({ ...clone(source), id, x: finiteOr(source.x, 0) + dx, y: finiteOr(source.y, 0) + dy });
+      nodes.push({ ...unlockedCopy(source), id, x: finiteOr(source.x, 0) + dx, y: finiteOr(source.y, 0) + dy });
     }
     const edges = [];
     for (const source of clip.edges || []) {
@@ -2155,6 +2208,7 @@
     PROMPT_TYPE,
     firstCompatiblePort,
     isVisible,
-    dependsOnParam
+    dependsOnParam,
+    locks
   };
 });

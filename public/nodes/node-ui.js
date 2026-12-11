@@ -1672,6 +1672,28 @@
     return tr(`nodes.status.${status}`, humanize(status));
   }
 
+  function readOnlyControls(container, { allowComposer = false, observe = true } = {}) {
+    const disable = () => {
+      for (const control of container.querySelectorAll('input, textarea, select, button, [contenteditable]')) {
+        if (allowComposer && control.classList.contains('nv-composition-open')) continue;
+        if (!control.disabled) control.disabled = true;
+        if (control.hasAttribute('contenteditable') && control.getAttribute('contenteditable') !== 'false') control.setAttribute('contenteditable', 'false');
+      }
+    };
+    disable();
+    // Model/asset widgets may add controls or enable them after loading their options.
+    let observer = null;
+    if (observe && typeof MutationObserver === 'function') {
+      observer = new MutationObserver(disable);
+      observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'contenteditable'] });
+    }
+    return () => observer && observer.disconnect();
+  }
+
+  function lockTitle(node) {
+    return T(node.locked?.by ? 'nodes.lock.by' : 'nodes.lock.locked', { by: node.locked?.by || '' });
+  }
+
   function createCard(node, ctx) {
     const def = ctx.reg.types.get(node.type);
     const card = el('div', { class: 'nv-node', dataset: { id: node.id, cat: def?.category || 'unknown' }, tabindex: '-1' });
@@ -1682,7 +1704,8 @@
     const runBtn = el('button', { type: 'button', class: 'nv-node-run', title: T('nodes.card.run'), 'aria-label': T('nodes.card.run') }, icon('play', 11));
     // "?": the help of the node type in a popover (main.js -> node-help.js); the title keeps its double click to rename.
     const helpBtn = el('button', { type: 'button', class: 'nv-node-help', title: `${T('nodes.help.open')} (?)`, 'aria-label': T('nodes.help.open'), 'aria-haspopup': 'dialog', 'aria-keyshortcuts': '?' }, icon('help', 13));
-    head.append(iconWrap, title, badges, helpBtn, runBtn);
+    const lockMark = el('span', { class: 'nv-node-lock hidden', role: 'img' }, icon('lock', 13));
+    head.append(iconWrap, title, lockMark, badges, helpBtn, runBtn);
     // The model the node runs with when its model choice is not on the card itself (patchModelLine).
     const model = el('div', { class: 'nv-node-model is-empty' });
     const status = el('div', { class: 'nv-node-status', dataset: { slot: 'status' } });
@@ -1713,7 +1736,7 @@
     card.append(head, model, status, message, fix, ports, order, params, timeline, note, preview, foot);
     const state = {
       el: card,
-      refs: { head, model, iconWrap, title, badges, helpBtn, runBtn, status, message, fix, ports, order, params, note, preview, pager, cost, foot },
+      refs: { head, model, iconWrap, title, lockMark, badges, helpBtn, runBtn, status, message, fix, ports, order, params, note, preview, pager, cost, foot },
       widgets: new Map(),
       sig: null,
       node: null,
@@ -1732,7 +1755,8 @@
     cardStates.set(card, state);
     title.addEventListener('dblclick', (event) => {
       event.stopPropagation();
-      inlineEdit(title, node.title || '', (value) => ctx.onRename(state.node.id, value), { label: T('nodes.card.rename'), className: 'nv-title-input' });
+      if (graphLib.locks.isLockedFor(state.node, ctx.workflow)) return;
+      inlineEdit(title, state.node.title || '', (value) => ctx.onRename(state.node.id, value), { label: T('nodes.card.rename'), className: 'nv-title-input' });
     });
     runBtn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -1746,6 +1770,8 @@
   }
 
   function disposeWidgets(state) {
+    if (state.readOnlyDispose) state.readOnlyDispose();
+    state.readOnlyDispose = null;
     for (const widget of state.widgets.values()) widget.dispose && widget.dispose();
     state.widgets.clear();
   }
@@ -1941,7 +1967,12 @@
     const def = ctx.reg.types.get(node.type);
     const previousNode = state.node;
     state.node = node;
+    const readOnly = graphLib.locks.isLockedFor(node, ctx.workflow);
+    state.readOnly = readOnly;
     const { refs } = state;
+    refs.lockMark.classList.toggle('hidden', !graphLib.locks.isLocked(node));
+    refs.lockMark.title = lockTitle(node);
+    refs.lockMark.setAttribute('aria-label', refs.lockMark.title);
     state.el.dataset.cat = def?.category || 'unknown';
     state.el.dataset.type = node.type;
     state.el.classList.toggle('is-unknown', !def);
@@ -1950,7 +1981,7 @@
     if (refs.title.textContent !== heading) refs.title.textContent = heading;
     refs.title.title = def ? typeLabel(def) : node.type;
     patchModelLine(state, def, node);
-    const signature = cardSignature(node, def, connected, ctx.reg);
+    const signature = `${readOnly}:${cardSignature(node, def, connected, ctx.reg)}`;
     if (signature !== state.sig) {
       state.sig = signature;
       refs.runBtn.title = T('nodes.card.run');
@@ -1963,6 +1994,7 @@
       buildBadges(state, def);
       buildPorts(state, node, def, connected, ctx);
       buildParams(state, node, def, connected, ctx);
+      if (readOnly) state.readOnlyDispose = readOnlyControls(refs.params, { allowComposer: true });
       if (!def) {
         refs.params.textContent = '';
         refs.params.append(el('div', { class: 'nv-param-linked' }, icon('warning', 13), el('span', { text: T('nodes.card.unknownType', { type: node.type }) })));
@@ -2350,6 +2382,8 @@
     autosize,
     acceptFor,
     fileInputAccept,
+    readOnlyControls,
+    lockTitle,
     createCard,
     updateCard,
     applySlots,

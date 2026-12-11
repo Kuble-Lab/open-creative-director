@@ -33,7 +33,12 @@
   }
 
   function nodeMenuItems(id) {
+    const selected = state.graph.nodes.filter((node) => state.selection.nodes.has(node.id));
+    const unlock = selected.length > 0 && selected.every(graphLib.locks.isLocked);
     const items = [
+      { label: ui.T(unlock ? 'nodes.lock.unlock' : 'nodes.lock.lock'), icon: unlock ? 'unlock' : 'lock',
+        disabled: !graphLib.locks.canManage(state.workflow), hint: !graphLib.locks.canManage(state.workflow) ? ui.T('nodes.lock.manageOnly') : undefined,
+        onClick: () => runtime.setNodeLocks(selected.map((node) => node.id), !unlock) },
       { label: ui.T('nodes.action.duplicate'), icon: 'duplicate', shortcut: '⌘D', onClick: duplicateSelection },
       { label: ui.T('nodes.action.copy'), icon: 'copy', shortcut: '⌘C', onClick: copySelection },
       { label: ui.T('nodes.action.cut'), shortcut: '⌘X', onClick: () => cutSelection() },

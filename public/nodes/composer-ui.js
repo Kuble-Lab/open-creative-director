@@ -94,10 +94,16 @@
     return openEditor;
   }
 
-  function createEditor({ nodeId, getNode, sources: getSources, commit, label, workflowId, flush, naturalFinish }) {
+  function createEditor({ nodeId, getNode, getWorkflow = () => null, sources: getSources, commit, label, workflowId, flush, naturalFinish }) {
     const startNode = getNode();
     if (!startNode) return null;
     const params = startNode.params || {};
+    const locks = OCD.graph.locks;
+    const manage = () => locks.canManage(getWorkflow());
+    const readOnly = () => locks.isLockedFor(getNode(), getWorkflow());
+    const protectedLayer = (layer) => readOnly() || (!manage() && Boolean(layer?.locked));
+    const notice = () => ui.toast(T('nodes.lock.blocked'), { kind: 'warn' });
+    const allowed = (before, after) => !readOnly() && (manage() || !locks.layersChanged(before.layers, after.layers));
     let doc = {
       layers: model.normalizeComposition(params.layers).layers,
       format: model.FORMAT_OPTIONS.includes(params.format) ? params.format : model.DEFAULT_FORMAT,
@@ -153,7 +159,7 @@
     // "Blend naturally": the result of the Composer through Nano Banana 3 (an Edit image node after it, run as usual with the cost question)
     const blend = el('button', { type: 'button', class: 'nv-btn nv-cmp-blend', title: T('nodes.composer.blend.title') }, icon('sparkles', 14), el('span', { text: T('nodes.composer.blend') }));
     blend.addEventListener('click', () => {
-      if (typeof naturalFinish !== 'function' || splitting) return;
+      if (readOnly() || typeof naturalFinish !== 'function' || splitting) return;
       close();
       naturalFinish();
     });
@@ -200,9 +206,17 @@
     }
     // Every finished change: one step of the own undo, written to the node at once
     function change(mutate, { push = true } = {}) {
+      if (readOnly()) return notice();
       const before = snapshot();
       mutate();
       const after = snapshot();
+      if (!allowed(JSON.parse(before), doc)) {
+        doc = JSON.parse(before);
+        notice();
+        render();
+        paintProps(true);
+        return;
+      }
       if (before === after) return;
       if (push) {
         past.push(before);
@@ -213,6 +227,12 @@
       render();
     }
     function save(previous) {
+      if (!allowed(previous || { layers: [] }, doc)) {
+        if (previous) doc = previous;
+        notice();
+        render();
+        return;
+      }
       const patch = {};
       const now = { ...doc, layers: { layers: withTextHeights(doc.layers) } };
       if (!previous || JSON.stringify(previous.layers) !== JSON.stringify(doc.layers)) patch.layers = now.layers;
@@ -223,10 +243,11 @@
     // a text box keeps the height of its lines in the saved layers (agents and the list read it; the server measures again)
     function withTextHeights(layers) {
       const size = canvas();
-      return layers.map((layer) => (layer.type === 'text' && measured.has(layer.id) ? { ...layer, h: model.round((measured.get(layer.id) / size.height) * 100) } : layer));
+      return layers.map((layer) => (layer.type === 'text' && !protectedLayer(layer) && measured.has(layer.id) ? { ...layer, h: model.round((measured.get(layer.id) / size.height) * 100) } : layer));
     }
     function undo() {
       if (!past.length) return;
+      if (!allowed(doc, JSON.parse(past[past.length - 1]))) return notice();
       const before = JSON.parse(snapshot());
       future.push(snapshot());
       doc = JSON.parse(past.pop());
@@ -236,6 +257,7 @@
     }
     function redo() {
       if (!future.length) return;
+      if (!allowed(doc, JSON.parse(future[future.length - 1]))) return notice();
       const before = JSON.parse(snapshot());
       past.push(snapshot());
       doc = JSON.parse(future.pop());
@@ -462,7 +484,7 @@
       frame.style.height = `${box.h * zoom}px`;
       frame.style.transform = layer.rotation ? `rotate(${layer.rotation}deg)` : '';
       overlay.append(frame);
-      if (layer.locked || editingText === layer.id) return;
+      if (layer.locked || readOnly() || editingText === layer.id) return;
       const handles = layer.type === 'text' ? [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, 0], [1, 0]] : [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
       for (const [hx, hy] of handles) {
         const handle = el('div', { class: `nv-cmp-handle${hx && hy ? ' is-corner' : ''}`, dataset: { hx: String(hx), hy: String(hy) } });
@@ -517,6 +539,7 @@
     }
 
     function beginDrag(event, info) {
+      if (protectedLayer(layerById(selected))) return;
       event.preventDefault();
       event.stopPropagation();
       drag = { ...info, pointer: event.pointerId, before: snapshot(), moved: false };
@@ -798,6 +821,7 @@
     /* ----- text editing on the stage ----- */
 
     function startTextEdit(layer) {
+      if (protectedLayer(layer)) return;
       if (Number.isInteger(layer.text_input)) {
         showHint(T('nodes.composer.textBound'));
         return;
@@ -1002,6 +1026,7 @@
 
     // the box of an image gets the proportions of the image (its width stays)
     function fitImageAspect(layer) {
+      if (protectedLayer(layer)) return;
       const { url } = imageSource(layer);
       const known = url ? imageSizes.get(new URL(url, document.baseURI).href) : null;
       const apply = (w, h) => {
@@ -1113,7 +1138,7 @@
     }
 
     function layerRow(layer, index) {
-      const row = el('li', { class: `nv-cmp-row${layer.id === selected ? ' is-selected' : ''}${layer.hidden ? ' is-hidden' : ''}`, draggable: 'true', dataset: { id: layer.id } });
+      const row = el('li', { class: `nv-cmp-row${layer.id === selected ? ' is-selected' : ''}${layer.hidden ? ' is-hidden' : ''}`, draggable: protectedLayer(layer) ? 'false' : 'true', dataset: { id: layer.id } });
       const thumb = el('span', { class: `nv-cmp-thumb is-${layer.type}` });
       if (layer.type === 'image') {
         const { url } = imageSource(layer);
@@ -1132,14 +1157,18 @@
         updateLayer(layer.id, { hidden: !layer.hidden });
       });
       const lock = el('button', { type: 'button', class: `nv-cmp-icon${layer.locked ? ' is-on' : ''}`, title: T(layer.locked ? 'nodes.composer.unlock' : 'nodes.composer.lock'), 'aria-label': T(layer.locked ? 'nodes.composer.unlock' : 'nodes.composer.lock') }, icon(layer.locked ? 'lock' : 'unlock', 14));
+      lock.disabled = !manage() || readOnly();
+      if (!manage()) lock.title = T('nodes.lock.manageOnly');
+      eye.disabled = protectedLayer(layer);
       lock.addEventListener('click', (event) => {
         event.stopPropagation();
-        updateLayer(layer.id, { locked: !layer.locked });
+        if (manage() && !readOnly()) updateLayer(layer.id, { locked: !layer.locked });
       });
       row.append(thumb, name, eye, lock);
       row.addEventListener('click', () => select(layer.id));
       row.addEventListener('dblclick', () => renameRow(row, name, layer));
       row.addEventListener('dragstart', (event) => {
+        if (protectedLayer(layer)) { event.preventDefault(); return; }
         dragRow = { id: layer.id, index };
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', layer.id);
@@ -1187,6 +1216,7 @@
     }
 
     function renameRow(row, name, layer) {
+      if (protectedLayer(layer)) return;
       const input = el('input', { class: 'nv-input nv-cmp-rename', type: 'text', maxlength: String(model.LIMITS.nameChars), value: layer.name || rowName(layer) });
       name.replaceWith(input);
       input.focus();
@@ -1241,7 +1271,7 @@
     // rebuild: the form is built anew (another layer chosen); otherwise only the values are set (while dragging)
     function paintProps(rebuild = false) {
       const layer = selected ? layerById(selected) : null;
-      const key = layer ? `${layer.id}:${layer.type}:${layer.type === 'text' ? layer.text_input : ''}:${layer.type === 'shape' ? layer.shape : ''}:${layer.gradient ? JSON.stringify(layer.gradient) : ''}` : 'stage';
+      const key = layer ? `${protectedLayer(layer)}:${layer.id}:${layer.type}:${layer.type === 'text' ? layer.text_input : ''}:${layer.type === 'shape' ? layer.shape : ''}:${layer.gradient ? JSON.stringify(layer.gradient) : ''}` : 'stage';
       if (!rebuild && propsFor === key) {
         for (const [, field] of propFields) field.sync && field.sync();
         return;
@@ -1249,7 +1279,11 @@
       propsFor = key;
       propFields.clear();
       propsPanel.textContent = '';
-      if (!layer) return paintStageProps();
+      if (!layer) {
+        paintStageProps();
+        if (readOnly()) ui.readOnlyControls(propsPanel, { observe: false });
+        return;
+      }
       const size = canvas();
       const head = el('div', { class: 'nv-cmp-panel-head' }, el('span', { text: rowName(layer) }));
       propsPanel.append(head);
@@ -1305,6 +1339,7 @@
         toolButton('trash', T('nodes.composer.delete'), () => removeLayer(layer.id))
       );
       propsPanel.append(section(T('nodes.composer.arrange'), arrange));
+      if (protectedLayer(layer)) ui.readOnlyControls(propsPanel, { observe: false });
     }
 
     function section(titleText, ...children) {
@@ -1558,7 +1593,7 @@
         });
         area.addEventListener('input', () => {
           const current = layerById(layer.id);
-          if (!current) return;
+          if (!current || protectedLayer(current)) return;
           current.text = model.normalizeLayer({ ...current, text: area.value }).text;
           drawLayer(current);
           measured.set(current.id, layerEls.get(current.id).offsetHeight);
@@ -1804,9 +1839,9 @@
 
     async function splitLayer(layerId) {
       const layer = layerById(layerId);
-      if (!layer || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
+      if (!layer || protectedLayer(layer) || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
       const options = await askSplit();
-      if (!options || !root.isConnected) return;
+      if (!options || !root.isConnected || protectedLayer(layer)) return;
       splitting = true;
       root.classList.add('is-busy');
       showHint(T('nodes.composer.split.busy'));
@@ -1882,9 +1917,9 @@
 
     async function textLayers(layerId) {
       const layer = layerById(layerId);
-      if (!layer || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
+      if (!layer || protectedLayer(layer) || layer.type !== 'image' || splitting || typeof workflowId !== 'function') return;
       const options = await askText();
-      if (!options || !root.isConnected) return;
+      if (!options || !root.isConnected || protectedLayer(layer)) return;
       splitting = true;
       root.classList.add('is-busy');
       showHint(T('nodes.composer.textify.busy'));
@@ -1928,8 +1963,15 @@
       paintLayers();
       paintProps();
       paintFormats();
-      undoBtn.disabled = !past.length;
-      redoBtn.disabled = !future.length;
+      undoBtn.disabled = readOnly() || !past.length;
+      redoBtn.disabled = readOnly() || !future.length;
+      blend.disabled = readOnly();
+      if (readOnly()) {
+        ui.readOnlyControls(formatBar, { observe: false });
+        ui.readOnlyControls(layersPanel, { observe: false });
+        ui.readOnlyControls(propsPanel, { observe: false });
+        showHint(T('nodes.lock.notice'));
+      }
     }
 
     function close() {
@@ -1944,6 +1986,13 @@
     // what is connected may change while the editor is open (a run finishes): the stage follows
     function refreshSources() {
       const next = readSources();
+      const protection = `${manage()}:${readOnly()}`;
+      if (protection !== lastProtection) {
+        lastProtection = protection;
+        if (readOnly() && editingText) finishTextEdit();
+        render();
+        paintProps(true);
+      }
       if (JSON.stringify(next) === JSON.stringify(sources)) return;
       sources = next;
       ensureFonts(sources.brand, onFontLoad);
@@ -1952,6 +2001,7 @@
       paintProps(true);
     }
 
+    let lastProtection = `${manage()}:${readOnly()}`;
     let fontFrame = null;
     function onFontLoad() {
       if (fontFrame) return;
