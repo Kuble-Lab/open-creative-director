@@ -17,7 +17,7 @@ const one = audioMixArgs({ ...base, tracks });
 assert.equal(JSON.stringify(tracks), before);
 assert.deepEqual(one.slice(0, 5), ['-y', '-i', 'picture.mp4', '-i', 'voice.wav']);
 assert.ok(!one.includes('-stream_loop'));
-assert.equal(graph(one), '[1:a]atrim=start=3:duration=5,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5,afade=t=out:st=4:d=1,volume=0.7,adelay=1233:all=1,asetpts=N/SR/TB[a0];[a0]amix=inputs=1:normalize=0:duration=longest,apad,atrim=duration=12[aout]');
+assert.equal(graph(one), '[1:a]atrim=start=3:duration=5,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5,afade=t=out:st=4:d=1,volume=0.7,adelay=1233:all=1,asetpts=N/SR/TB[a0];[a0]amix=inputs=1:normalize=0:duration=longest,asetpts=N/SR/TB,apad=whole_dur=12,atrim=duration=12[aout]');
 
 const several = audioMixArgs({ ...base, tracks: [
   ...tracks,
@@ -27,7 +27,7 @@ const several = audioMixArgs({ ...base, tracks: [
 assert.deepEqual(several.slice(0, 11), ['-y', '-i', 'picture.mp4', '-i', 'voice.wav', '-stream_loop', '-1', '-i', 'music.wav', '-i', 'fx.wav']);
 assert.match(graph(several), /\[2:a\]atrim=start=1.2:duration=9.5,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=1,afade=t=out:st=7.5:d=2,volume=1.5,adelay=2500:all=1,asetpts=N\/SR\/TB\[a1\]/);
 assert.match(graph(several), /\[3:a\]atrim=start=0:duration=0.1,asetpts=PTS-STARTPTS,volume=2,adelay=0:all=1,asetpts=N\/SR\/TB\[a2\]/);
-assert.ok(graph(several).endsWith('[a0][a1][a2]amix=inputs=3:normalize=0:duration=longest,apad,atrim=duration=12[aout]'));
+assert.ok(graph(several).endsWith('[a0][a1][a2]amix=inputs=3:normalize=0:duration=longest,asetpts=N/SR/TB,apad=whole_dur=12,atrim=duration=12[aout]'));
 const defaults = audioMixArgs({ ...base, tracks: [{ file: 'a.wav', duration: 2 }] });
 assert.match(graph(defaults), /atrim=start=0:duration=2,asetpts=PTS-STARTPTS,volume=1,adelay=0:all=1/);
 const absent = audioMixArgs({ ...base, tracks: [{ file: 'a.wav', duration: 1, volume: 0 }, { file: 'late.wav', duration: 1, start: 12 }, { file: '', duration: 1 }, { file: 'bad', duration: -1 }] });
