@@ -486,7 +486,7 @@
     function select(id) { selected = id; paintLayers(); paintProps(); paintStage(); paintTimeline(); }
     function paintLayers() {
       left.replaceChildren(el('h3', { text: C('layers') }));
-      const addBar = el('div', { class: 'nv-cmp-add nv-vcmp-add' }, button(C('addText'), () => add('text'), 'text'), button(C('addShape'), () => add('shape'), 'square'));
+      const addBar = el('div', { class: 'nv-cmp-add nv-vcmp-add' }, button(C('addText'), () => add('text'), 'text'), button(C('addShape'), () => add('shape'), 'shape'));
       left.append(addBar);
       for (const type of ['video', 'image', 'audio']) {
         const entries = sources[PORTS[type]];

@@ -201,6 +201,7 @@
     back: 'M14 6l-6 6 6 6',
     chevron: 'M9 6l6 6-6 6',
     'chevron-down': 'M6 9l6 6 6-6',
+    'chevron-up': 'M6 15l6-6 6 6',
     panel: 'M4 5h16v14H4zM9 5v14',
     'panel-right': 'M4 5h16v14H4zM15 5v14',
     warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',

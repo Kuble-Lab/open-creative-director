@@ -27,9 +27,9 @@ runBrowserTest('test-browser-video-composer.js', async ({ page, workflow, open }
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.evaluate(() => window.OCDNodes.videoComposer.current().time), paused);
   // Undo/redo include timing, and module/layer permissions are re-evaluated when refreshing.
-  await page.keyboard.press('Control+z');
+  await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
   assert.equal(await page.evaluate(() => window.vcFixture.node.params.layers.layers.find(layer => layer.id === 'title').start), 1);
-  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.press('z'); await page.keyboard.up('Shift'); await page.keyboard.up('Control');
   assert.equal(await page.evaluate(() => window.vcFixture.node.params.layers.layers.find(layer => layer.id === 'title').start), 2);
   await page.evaluate(() => {
     window.vcFixture.workflow.canManage = false; window.vcFixture.node.locked = true;
