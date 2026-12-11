@@ -119,10 +119,10 @@ without its own prompt (lipsync) gets `feedbackCapability: 'image'` and only the
 `{ mode: 'items', nodeId: <producer>, items: [index] }`: the still node is an ancestor, so the run makes only the still whose prompt
 changed again (per-item cache) and then the asked clip. The feedback history entry carries `image: { was, prompt }` when the still changed.
 
-**Agent access and assistants (2026-12-07):** the MCP tools `get_timeline`, `review_timeline_clips`, `timeline_clip_feedback` and
+**Agent access and assistants (2026-12-07):** the MCP tools `get_timeline`, `review_timeline_clips`, `timeline_clip_feedback`, `apply_video_review_feedback` and
 `reapply_timeline_feedback` (lib/mcp/timeline-tools.js) use the same service through the run service (`timelineNodes`, `timelineView`,
-`timelineReview`, `timelineFeedback`, `timelineReapply`). They never run anything; their run_request goes through estimate_run and
-run_workflow. The node assistant and the chat offer `get_timeline` (read); the three writing tools are exceptions there (the person uses
+`timelineReview`, `timelineFeedback`, `timelineVideoReviewFeedback`, `timelineReapply`). They never run anything; their run_request goes through estimate_run and
+run_workflow. The node assistant and the chat offer `get_timeline` (read); the four writing tools are exceptions there (the person uses
 the timeline view). Agent guide topic: docs/agent-guide/timeline-review.md.
 
 **Stale feedback:** an item edit only applies while the upstream text still equals its `was` anchor. When the text changes (for

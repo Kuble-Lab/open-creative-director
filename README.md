@@ -474,6 +474,7 @@ location /supercomputer/ {
 | `get_timeline` | read | Clips of a cut in the timeline review: place, status, producer, still, feedback |
 | `review_timeline_clips` | start | Approve or reopen timeline clips |
 | `timeline_clip_feedback` | start | Feedback on one clip (also on the still it is animated from); returns the run request |
+| `apply_video_review_feedback` | start | Save selected video review suggestions as one feedback per clip and return a combined items request |
 | `reapply_timeline_feedback` | start | Apply feedback again that a new plan made stale; returns the run request |
 | `resume_run` | read and start | Continues an awaiting_approval run after the person approves, with run_id and max_usd |
 | `duplicate_workflow` | read and start | Copies a workflow, with an optional name |

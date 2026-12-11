@@ -17,7 +17,7 @@ async function main() {
   registry.register({ type: 'test.list', category: 'input', outputs: [{ id: 'video', type: 'video[]' }], execute: async () => {} });
   const review = { id: 'check', type: 'video.review', params: { mode: 'film' } };
   const edge = (node, to, port) => ({ from: { node, port: 'video' }, to: { node: to, port } });
-  const workflow = { id: 'w', graph: {
+  const workflow = { id: 'w', rev: 1, graph: {
     nodes: [{ id: 'list', type: 'test.list' }, { id: 'cut', type: 'test.cut', params: { review: 'required' } }, review],
     edges: [edge('list', 'cut', 'clips'), edge('cut', 'check', 'video')]
   } };
@@ -37,6 +37,10 @@ async function main() {
   const overlap = { start: 1, end: 3 }, boundary = { start: 2, end: 3 }, global = { start: 0, end: 4 };
   setReport(listValue('video', [film]), [overlap, boundary, global]);
   const view = await timeline();
+  for (const [i, f] of [overlap, boundary, global].entries()) {
+    Object.assign(f, { id: 'legacy-' + (i + 1), severity: null, category: null, message: null, suggested_feedback: null });
+  }
+  assert.deepEqual((await timeline()).clips, view.clips);
   assert.deepEqual(view.clips.map(c => c.findings), [[overlap], [overlap, boundary]]);
   assert.deepEqual(view.review, { nodeId: 'check', passed: false, usd: 0.5, unassigned: [global] });
   const tool = createTimelineTools({ service: { timelineView: async () => ({ workflowId: 'w', timeline: view }) } }).find(t => t.name === 'get_timeline');
@@ -44,6 +48,13 @@ async function main() {
   assert.deepEqual(answer.review, view.review);
   assert.equal(answer.review_required, true);
   assert.deepEqual(answer.clips[1].findings, [overlap, boundary]);
+  const missing = createTimelineService({ registry, store: { getWorkflow: async () => ({ workflow, results }) },
+    resolveAsset: async v => v.assetId === 'a' ? null : v });
+  const skipped = await missing.applyVideoReviewFeedback({ active: false }, 'w', 'cut', { rev: 1, finding_ids: ['legacy-1'] });
+  assert.deepEqual(skipped.skipped, [
+    { finding_id: 'legacy-1', clip_key: 'clip:0', reason: 'clip_missing' },
+    { finding_id: 'legacy-1', clip_key: 'clip:1', reason: 'feedback_unavailable' }
+  ]);
   results.nodes.cut = stored({ video: asset('new') });
   assert.equal((await timeline()).review, undefined);
   review.params.mode = 'clips';

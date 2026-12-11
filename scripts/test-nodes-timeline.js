@@ -32,6 +32,9 @@ assert.equal(timeline.status(clips[1], { ...run, active: false }), 'feedback');
 assert.equal(timeline.status(clips[1], { active: true, request: { mode: 'items', targets: ['producer'], itemsRun: { nodeId: 'producer', items: [1] } } }), 'remaking');
 assert.deepEqual(timeline.counts(clips), { total: 4, approved: 1, feedback: 1, remaking: 0, open: 1, missing: 1, remaining: 3 });
 assert.equal(timeline.counts(clips, run).remaking, 1);
+const grouped = { active: true, mode: 'items', itemGroups: [{ nodeId: 'other', items: [0] }, { nodeId: 'producer', items: [1] }] };
+assert.equal(timeline.status(clips[1], grouped), 'remaking');
+assert.equal(timeline.status(clips[0], grouped), 'approved');
 assert.deepEqual(timeline.filter(clips, 'open').map((item) => item.key), ['b', 'c', 'd']);
 assert.deepEqual(timeline.filter(clips, 'lipsync'), [clips[1]]);
 assert.deepEqual(timeline.filter(clips), clips);
@@ -77,11 +80,13 @@ async function testApi() {
   await api.timelineNodes('workflow /');
   await api.reviewTimeline('workflow /', 'cut /', { keys: ['duet:3'], status: 'approved' });
   await api.timelineFeedback('workflow /', 'cut /', 'duet:3', { text: '', rev: 4 });
+  await api.videoReviewFeedback('workflow /', 'cut /', { rev: 4, severity: 'error' });
   assert.deepEqual(calls, [
     { url: 'api/workflows/workflow%20%2F/timeline/cut%20%2F', method: 'GET', body: undefined },
     { url: 'api/workflows/workflow%20%2F/timeline', method: 'GET', body: undefined },
     { url: 'api/workflows/workflow%20%2F/timeline/cut%20%2F/review', method: 'PUT', body: { keys: ['duet:3'], status: 'approved' } },
-    { url: 'api/workflows/workflow%20%2F/timeline/cut%20%2F/clips/duet%3A3/feedback', method: 'POST', body: { text: '', rev: 4 } }
+    { url: 'api/workflows/workflow%20%2F/timeline/cut%20%2F/clips/duet%3A3/feedback', method: 'POST', body: { text: '', rev: 4 } },
+    { url: 'api/workflows/workflow%20%2F/timeline/cut%20%2F/video-review/feedback', method: 'POST', body: { rev: 4, severity: 'error' } }
   ]);
 }
 testApi().then(() => console.log('test-nodes-timeline.js: ok')).catch((error) => { console.error(error); process.exitCode = 1; });

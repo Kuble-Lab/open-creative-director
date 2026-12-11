@@ -30,10 +30,13 @@ async function main() {
     }
     const rev = (await f.store.readWorkflow(f.id)).rev;
     for (const [method, suffix, body] of [
+      ['POST', '/cut/video-review/feedback', { rev }],
       ['GET', ''], ['GET', '/cut'], ['PUT', '/cut/review', { kind: 'clip', status: 'approved' }],
       ['POST', '/cut/clips/clip%3A0/feedback', { text: 'Improve', rev }]
     ]) assert.equal((await request(method, suffix, body, 'outsider@example.com')).status, 404);
     assert.equal(modelCalls, 0);
+    assert.equal((await request('POST', '/cut/video-review/feedback', { rev, severity: 'bad' })).status, 400);
+    assert.deepEqual((await request('POST', '/cut/video-review/feedback', { rev })).body, { rev, applied: [], skipped: [], runRequest: null });
     let response = await request('GET');
     assert.equal(response.status, 200);
     assert.deepEqual(response.body.nodes.map((node) => ({ nodeId: node.nodeId, clips: node.clips })), [{ nodeId: 'cut', clips: 2 }]);

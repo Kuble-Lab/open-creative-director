@@ -14,7 +14,8 @@
   function beingMade(clip, run) {
     if (!clip.producer || !run?.active) return false;
     const { nodeId, item } = clip.producer;
-    const request = run.request || run;
+    const base = run.request || run;
+    const request = base.itemGroups ? { mode: base.mode, ...base.itemGroups.find(group => group.nodeId === nodeId) } : base;
     if (request.mode === 'items') {
       const target = request.nodeId || request.itemsRun?.nodeId || (request.targets?.length === 1 ? request.targets[0] : null);
       if (target !== nodeId || !(request.items || request.itemsRun?.items)?.includes(item)) return false;

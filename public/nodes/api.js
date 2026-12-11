@@ -157,6 +157,7 @@
     timelineNodes: (id) => request('GET', `/api/workflows/${enc(id)}/timeline`),
     getTimeline: (id, nodeId) => request('GET', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}`),
     reviewTimeline: (id, nodeId, body) => request('PUT', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}/review`, body),
+    videoReviewFeedback: (id, nodeId, body) => request('POST', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}/video-review/feedback`, body),
     timelineFeedback: (id, nodeId, key, body) => request('POST', `/api/workflows/${enc(id)}/timeline/${enc(nodeId)}/clips/${enc(key)}/feedback`, body),
     saveWorkflow: (id, body, options) => request('PUT', `/api/workflows/${enc(id)}`, body, options),
     patchWorkflow: (id, body) => request('PATCH', `/api/workflows/${enc(id)}`, body),

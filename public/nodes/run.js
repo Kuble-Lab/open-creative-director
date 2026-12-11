@@ -585,10 +585,13 @@
     return cause ? `${text} ${cause}` : text;
   }
 
-  function buildRunRequest({ mode, nodeIds, force, rev, nodeId, items, retry }) {
+  function buildRunRequest({ mode, nodeIds, force, rev, nodeId, items, itemGroups, strictItems, retry }) {
     const request = { mode, force: Boolean(force) };
     if (retry) request.retry = true;
-    if (mode === 'items') {
+    if (mode === 'items' && strictItems) request.strictItems = true;
+    if (mode === 'items' && itemGroups) {
+      request.itemGroups = itemGroups;
+    } else if (mode === 'items') {
       // single items of the list of one node made again (the scene table of the inspector)
       request.nodeId = nodeId;
       request.items = Array.isArray(items) ? items.slice() : [];
@@ -1477,7 +1480,7 @@
       return ui.confirmDialog({ title: T('nodes.run.confirmAll.title'), message: T('nodes.run.confirmAll.free'), confirmLabel: T('nodes.run.confirmAll.start') });
     }
 
-    async function startRun({ mode, nodeIds, force, nodeId, items, retry, again = false }) {
+    async function startRun({ mode, nodeIds, force, nodeId, items, itemGroups, strictItems, retry, again = false }) {
       const st = S();
       if (!st.workflow || !st.reg) return;
       if (runState.active || starting) {
@@ -1505,7 +1508,7 @@
           return;
         }
         const id = st.workflow.id;
-        const request = buildRunRequest({ mode, nodeIds, force, nodeId, items, retry });
+        const request = buildRunRequest({ mode, nodeIds, force, nodeId, items, itemGroups, strictItems, retry });
         let planned;
         try {
           planned = await api.plan(id, request);
