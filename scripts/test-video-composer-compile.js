@@ -74,11 +74,15 @@ assert.deepEqual(model.frameState(payload.doc, 28), []);
 const first = compile([{ type: 'video', start: 0.1, duration: 0.2, trim_in: 0.1, loop: true }], {
   sources: new Map([['input:videos:0', 'clip.mp4']]), t0: 0, length: 0.4
 }).html;
-assert.match(first, /playsinline loop src="clip.mp4" data-start="0.1" data-duration="0.2" data-media-start="0.1"/);
+// a loop without a known source length stays one clip
+assert.match(first, /playsinline src="clip.mp4" data-start="0.1" data-duration="0.2" data-media-start="0.1"/);
 const loopChunk = compile([{ type: 'video', start: 0, duration: 10, trim_in: 1, loop: true }], {
   files: { 'input:videos:0': 'clip.mp4' }, t0: 4, length: 2, mediaDurations: { 'input:videos:0': 3 }
 }).html;
-assert.match(loopChunk, /data-media-start="2"/);
+// a known length: one clip per pass through the source, each on its own media time
+assert.match(loopChunk, /data-start="0" data-duration="1" data-media-start="2"/);
+assert.match(loopChunk, /data-start="1" data-duration="1" data-media-start="0"/);
+assert.equal(loopChunk.match(/<video /g).length, 2);
 const connectedText = compile([{ type: 'text', text_input: 0, text: 'fallback' }], { length: 1, texts: ['<b>connected</b>'] }).html;
 assert.ok(connectedText.includes('&lt;b&gt;connected&lt;/b&gt;'));
 assert.match(compile({}, { length: 1, background: 'red' }).html, /background:#000000/);
