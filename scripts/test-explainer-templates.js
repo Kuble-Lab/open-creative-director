@@ -317,7 +317,7 @@ async function run(iso) {
     if (hasInfo) assert.equal(value.pages, 2);
     const graph = JSON.parse(JSON.stringify(created.graph));
     graph.nodes.find((node) => node.id === 'n1').params.assets = [{ assetId: value.assetId, sessionId }];
-    await flowStore.saveGraph(created.id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(created.id, { actor: { system: true }, baseRev: created.rev, graph });
     // before anything ran the planner has no price; the PDF is not known yet
     const before = await engine.plan(created.id, { mode: 'all', user: STAFF });
     assert.equal(before.valid, true, JSON.stringify(before.issues));

@@ -150,7 +150,7 @@ async function main() {
   async function setParams(workflowId, nodeId, params) {
     const current = await wfStore.readWorkflow(workflowId);
     const nodes = current.graph.nodes.map((item) => (item.id === nodeId ? { ...item, params: { ...item.params, ...params } } : item));
-    await wfStore.saveGraph(workflowId, { baseRev: current.rev, graph: { ...current.graph, nodes } });
+    await wfStore.saveGraph(workflowId, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes } });
   }
   const results = async (id, nodeId) => (await wfStore.readResults(id)).nodes[nodeId];
   const selectedList = async (id, nodeId, port = 'out') => {

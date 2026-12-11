@@ -967,7 +967,7 @@ async function testWithFfmpeg() {
       const { workflow: wf } = await wfStore.createWorkflow({ name: 'Edit chain', graph: { nodes: [], edges: [] } });
       created.push(wf.id);
       const ownBlue = await assets.copyAsset(sessionId, blue.assetId, wf.sessionId);
-      await wfStore.saveGraph(wf.id, {
+      await wfStore.saveGraph(wf.id, { actor: { system: true },
         baseRev: wf.rev,
         graph: {
           nodes: [

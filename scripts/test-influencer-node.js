@@ -166,7 +166,7 @@ async function run(iso) {
   await start(pair);
   const before = (await wfStore.readResults(pair.id)).nodes.c.history[0];
   const pairGraph = { nodes: [...pair.graph.nodes, node('i', def.type)], edges: [edge('fallback', ['i', 'figure'], ['c', 'figure'])] };
-  await wfStore.saveGraph(pair.id, { baseRev: pair.rev, graph: pairGraph });
+  await wfStore.saveGraph(pair.id, { actor: { system: true }, baseRev: pair.rev, graph: pairGraph });
   assert.equal((await engine.plan(pair.id, { mode: 'all', user: STAFF })).nodes.c.status, 'cached', 'the plan knows a switched-off output before it runs');
   await start(pair);
   assert.equal((await wfStore.readResults(pair.id)).nodes.c.history[0].cacheKey, before.cacheKey);

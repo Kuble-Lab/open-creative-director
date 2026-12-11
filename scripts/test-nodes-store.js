@@ -236,7 +236,7 @@ async function main() {
     const events = [];
     bus.subscribe(workflow.id, (event) => events.push(event));
     const graph2 = { ...workflow.graph, nodes: [...workflow.graph.nodes, node('n3', 'input.text', { text: 'more' }, 0, 100)] };
-    const saved = await wfStore.saveGraph(workflow.id, { baseRev: 1, graph: graph2, user: 'ben', name: 'Coffee ad v2' });
+    const saved = await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: 1, graph: graph2, user: 'ben', name: 'Coffee ad v2' });
     assert.equal(saved.rev, 2);
     assert.ok(saved.updatedAt);
     assert.deepEqual(events, [{ type: 'workflow_saved', rev: 2, updatedBy: 'ben' }]);
@@ -245,17 +245,17 @@ async function main() {
     assert.equal(afterSave.createdBy, 'anna');
     assert.equal((await store.readSession(workflow.sessionId)).title, 'Workflow: Coffee ad v2');
 
-    await assert.rejects(wfStore.saveGraph(workflow.id, { baseRev: 1, graph: graph2 }), (err) => err.code === 'REV_CONFLICT' && err.rev === 2);
-    await assert.rejects(wfStore.saveGraph(workflow.id, { graph: graph2 }), { code: 'INVALID_WORKFLOW' });
+    await assert.rejects(wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: 1, graph: graph2 }), (err) => err.code === 'REV_CONFLICT' && err.rev === 2);
+    await assert.rejects(wfStore.saveGraph(workflow.id, { actor: { system: true }, graph: graph2 }), { code: 'INVALID_WORKFLOW' });
 
-    const panned = await wfStore.saveGraph(workflow.id, { baseRev: 2, graph: { ...graph2, viewport: { x: 50, y: 20, zoom: 0.5 } } });
+    const panned = await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: 2, graph: { ...graph2, viewport: { x: 50, y: 20, zoom: 0.5 } } });
     assert.equal(panned.rev, 2, 'viewport-only changes do not bump the rev');
     assert.equal(events.length, 1, 'and do not notify other tabs');
     assert.deepEqual((await wfStore.readWorkflow(workflow.id)).graph.viewport, { x: 50, y: 20, zoom: 0.5 });
 
     // structural validation on save
     const bad = async (graph, pattern) =>
-      assert.rejects(wfStore.saveGraph(workflow.id, { baseRev: 2, graph }), (err) => err.code === 'INVALID_WORKFLOW' && pattern.test(err.message));
+      assert.rejects(wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: 2, graph }), (err) => err.code === 'INVALID_WORKFLOW' && pattern.test(err.message));
     await bad({ nodes: [node('n1', 't.a'), node('n1', 't.a')], edges: [] }, /duplicate node id/);
     await bad({ nodes: [node('n1', 't.a')], edges: [edge('e1', 'n1', 'o', 'n9', 'i')] }, /dangling/);
     await bad({ nodes: [node('n1', 't.a')], edges: [edge('e1', 'n1', 'o', 'n1', 'i')] }, /itself/);
@@ -296,7 +296,7 @@ async function main() {
     await assert.rejects(make({ name: 'x', graph: appGraph, app: { inputs: [{ node: 'a', param: 'nope' }] } }), /does not exist/);
     await assert.rejects(make({ name: 'x', graph: appGraph, app: { outputs: [{ node: 'a', label: 'x' }] } }), /output.result/);
     // saving without an app section keeps the app and prunes deleted nodes
-    const keptApp = await wfStore.saveGraph(withApp.workflow.id, { baseRev: 1, graph: { nodes: [node('a', 'input.text')], edges: [] } });
+    const keptApp = await wfStore.saveGraph(withApp.workflow.id, { actor: { system: true }, baseRev: 1, graph: { nodes: [node('a', 'input.text')], edges: [] } });
     assert.equal(keptApp.rev, 2);
     const prunedApp = (await wfStore.readWorkflow(withApp.workflow.id)).app;
     assert.deepEqual(prunedApp.outputs, []);
@@ -365,7 +365,7 @@ async function main() {
     await assets.removeScratchDir(scratch);
     const assetParam = { sessionId: value.sessionId, assetId: value.assetId, file: value.file, url: value.url, name: 'x.png' };
     const mediaLoaded = await wfStore.readWorkflow(media.workflow.id);
-    await wfStore.saveGraph(media.workflow.id, {
+    await wfStore.saveGraph(media.workflow.id, { actor: { system: true },
       baseRev: mediaLoaded.rev,
       graph: {
         ...mediaLoaded.graph,

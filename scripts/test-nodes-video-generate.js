@@ -934,7 +934,7 @@ async function main() {
 
       // a changed model is a new result (the cache key follows the params)
       const current = await wfStore.readWorkflow(workflow.id);
-      await wfStore.saveGraph(workflow.id, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'v2' ? { ...item, params: { model: WAN, duration: 4 } } : item)) } });
+      await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'v2' ? { ...item, params: { model: WAN, duration: 4 } } : item)) } });
       payloads.length = 0;
       const stopAgain = startJobCompleter(workflow.sessionId, { cost: 0.2 });
       try {
@@ -979,7 +979,7 @@ async function main() {
       assert.equal(payloads.length, 0);
       // the same graph with a model that takes an end frame is fine
       const stored = await wfStore.readWorkflow(limited.id);
-      await wfStore.saveGraph(limited.id, { baseRev: stored.rev, graph: { ...stored.graph, nodes: stored.graph.nodes.map((item) => (item.id === 'g' ? { ...item, params: { model: SEEDANCE } } : item)) } });
+      await wfStore.saveGraph(limited.id, { actor: { system: true }, baseRev: stored.rev, graph: { ...stored.graph, nodes: stored.graph.nodes.map((item) => (item.id === 'g' ? { ...item, params: { model: SEEDANCE } } : item)) } });
       assert.equal((await engine.plan(limited.id, { mode: 'all' })).issues.some((item) => item.code === 'VIDEO_LAST_FRAME_UNSUPPORTED'), false);
     }
 

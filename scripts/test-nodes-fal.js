@@ -333,7 +333,7 @@ async function main() {
       });
       let rev = workflow.rev;
       const useGraph = async (graph) => {
-        rev = (await wfStore.saveGraph(workflow.id, { baseRev: rev, graph })).rev;
+        rev = (await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: rev, graph })).rev;
       };
       const readyInputs = async () => {
         const runId = await engine.start(workflow.id, { mode: 'node', nodeIds: ['a', 'i'], user: 'tester' });

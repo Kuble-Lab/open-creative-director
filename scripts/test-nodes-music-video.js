@@ -1346,7 +1346,7 @@ async function run(iso) {
     // the template ships the captions off: the person switches the karaoke captions on in the form
     assert.equal(graph.nodes.find((node) => node.id === 'n12').params.captions, 'off');
     set('n12', { captions: 'karaoke' });
-    await flowStore.saveGraph(workflow.id, { baseRev: workflow.rev, graph });
+    await flowStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: workflow.rev, graph });
   }
   const resultOf = async (nodeId) => (await flowStore.readResults(workflow.id)).nodes[nodeId].history[0];
   let runNumber = 0;
@@ -1402,7 +1402,7 @@ async function run(iso) {
         notes: [],
         viewport: { x: 0, y: 0, zoom: 1 }
       };
-      rev = (await flowStore.saveGraph(mini.id, { baseRev: rev, graph })).rev;
+      rev = (await flowStore.saveGraph(mini.id, { actor: { system: true }, baseRev: rev, graph })).rev;
     };
     const planTimes = () => engine.plan(mini.id, { mode: 'all', user: STAFF });
     await useSong(measured);
@@ -1643,7 +1643,7 @@ async function run(iso) {
     // this template ships the captions off as well: switched on in the form, as for the first one
     assert.equal(graph.nodes.find((node) => node.id === 'n12').params.captions, 'off');
     setStills('n12', { captions: 'karaoke' });
-    await flowStore.saveGraph(stills.id, { baseRev: stills.rev, graph });
+    await flowStore.saveGraph(stills.id, { actor: { system: true }, baseRev: stills.rev, graph });
 
     await runAll({}, stills.id);
     const results = (await flowStore.readResults(stills.id)).nodes;
@@ -1682,7 +1682,7 @@ async function run(iso) {
     setStills('n14', { enabled: true });
     setStills('n10', { zoom: 'parallax_in' });
     const current = await flowStore.readWorkflow(stills.id);
-    await flowStore.saveGraph(stills.id, { baseRev: current.rev, graph });
+    await flowStore.saveGraph(stills.id, { actor: { system: true }, baseRev: current.rev, graph });
     const planOn = await engine.plan(stills.id, { mode: 'all', user: STAFF });
     assert.equal(planOn.valid, true, JSON.stringify(planOn.issues));
     assert.equal(planOn.nodes.n8.status, 'cached', 'the story images stay');

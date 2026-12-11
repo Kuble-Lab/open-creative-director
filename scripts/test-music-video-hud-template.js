@@ -597,7 +597,7 @@ async function run(iso) {
     const graph = JSON.parse(JSON.stringify(workflow.graph));
     const set = (nodeId, params) => Object.assign(graph.nodes.find((node) => node.id === nodeId).params, params);
     await setParams({ set, workflow });
-    await flowStore.saveGraph(workflow.id, { baseRev: workflow.rev, graph });
+    await flowStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: workflow.rev, graph });
     return workflow;
   }
   const resultOf = async (workflow, nodeId) => (await flowStore.readResults(workflow.id)).nodes[nodeId]?.history[0];

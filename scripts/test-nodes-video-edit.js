@@ -705,7 +705,7 @@ async function main() {
       probes.set(portrait.file, { video: { codec: 'x', width: 1024, height: 1024, fps: 1 }, audio: null, duration: null });
       let rev = workflow.rev;
       const useGraph = async (graph) => {
-        rev = (await wfStore.saveGraph(workflow.id, { baseRev: rev, graph })).rev;
+        rev = (await wfStore.saveGraph(workflow.id, { actor: { system: true }, baseRev: rev, graph })).rev;
       };
       const graphWith = (assetId, params, withImage = false) => ({
         nodes: [

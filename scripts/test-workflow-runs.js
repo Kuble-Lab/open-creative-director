@@ -711,7 +711,7 @@ async function run(iso) {
   assert.equal((await runCard(changeChat.id, STAFF1)).lastErrorCode, 'COST_CHANGED');
   // the workflow was edited in the meantime
   const current = await wfStore.readWorkflow(card.workflowId);
-  await wfStore.saveGraph(card.workflowId, { baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'n2' ? { ...item, params: { prompt: 'edited' } } : item)) } });
+  await wfStore.saveGraph(card.workflowId, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes: current.graph.nodes.map((item) => (item.id === 'n2' ? { ...item, params: { prompt: 'edited' } } : item)) } });
   const revRefused = await click(changeChat.id, card.id, STAFF1);
   assert.equal(revRefused.status, 409);
   assert.equal(revRefused.body.code, 'REV_CONFLICT');

@@ -111,7 +111,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
     if (kind !== 'nodes') { item.w += 70; item.h += 80; }
   }
   movedGraph.viewport = { x: 300, y: 400, zoom: 0.5 };
-  const movedSave = await store.saveGraph(layoutFlow.id, { baseRev: moved.rev, graph: movedGraph });
+  const movedSave = await store.saveGraph(layoutFlow.id, { actor: { system: true }, baseRev: moved.rev, graph: movedGraph });
   assert.equal(movedSave.rev, moved.rev + 1);
   engine.activeRun = () => ({ runId: 'active' });
   assert.equal((await undo(layoutEdit.workflowEditId)).body.code, 'RUN_ACTIVE', 'layout-compatible undo still refuses an active run');
@@ -135,7 +135,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
   const contentEdit = await call('edit_workflow', { workflow_id: layoutFlow.id, operations: [{ op: 'set_label', node: 'n1', label: 'Content test' }] });
   const changedContent = await store.readWorkflow(layoutFlow.id);
   changedContent.graph.nodes[0].params.text = 'A later content change';
-  await store.saveGraph(layoutFlow.id, { baseRev: changedContent.rev, graph: changedContent.graph });
+  await store.saveGraph(layoutFlow.id, { actor: { system: true }, baseRev: changedContent.rev, graph: changedContent.graph });
   const protectedContent = await store.readWorkflow(layoutFlow.id);
   const contentConflict = await undo(contentEdit.workflowEditId);
   assert.equal(contentConflict.body.code, 'WORKFLOW_CHANGED');
@@ -147,7 +147,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
   await sessions.mutateSession(chat.id, (session) => { delete session.workflowEdits.find((item) => item.id === legacy.workflowEditId).afterKey; });
   moved = await store.readWorkflow(layoutFlow.id);
   moved.graph.nodes[0].x += 8;
-  await store.saveGraph(layoutFlow.id, { baseRev: moved.rev, graph: moved.graph });
+  await store.saveGraph(layoutFlow.id, { actor: { system: true }, baseRev: moved.rev, graph: moved.graph });
   assert.equal((await undo(legacy.workflowEditId)).body.code, 'WORKFLOW_CHANGED');
   const snapshot = service.workflowEditSnapshot;
   let reads = 0;
@@ -155,7 +155,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
     if (++reads === 2) {
       const current = await store.readWorkflow(layoutFlow.id);
       current.graph.nodes[0].x += 8;
-      await store.saveGraph(layoutFlow.id, { baseRev: current.rev, graph: current.graph });
+      await store.saveGraph(layoutFlow.id, { actor: { system: true }, baseRev: current.rev, graph: current.graph });
     }
     return snapshot(...args);
   };
@@ -168,7 +168,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
   const guarded = await call('edit_workflow', { workflow_id: layoutFlow.id, operations: [{ op: 'set_label', node: 'n1', label: 'Guarded' }] });
   moved = await store.readWorkflow(layoutFlow.id);
   moved.graph.nodes[0].x += 8;
-  await store.saveGraph(layoutFlow.id, { baseRev: moved.rev, graph: moved.graph });
+  await store.saveGraph(layoutFlow.id, { actor: { system: true }, baseRev: moved.rev, graph: moved.graph });
   const saveGraph = store.saveGraph;
   store.saveGraph = async (...args) => {
     engine.activeRun = () => ({ runId: 'started before save' });
@@ -179,7 +179,7 @@ async function layoutUndoTest({ store, call, undo, contentKey, engine, sessions,
   store.saveGraph = async (id, options) => {
     const current = await store.readWorkflow(id);
     current.graph.nodes[0].params.text = 'Concurrent save wins';
-    await saveGraph(id, { baseRev: current.rev, graph: current.graph });
+    await saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph });
     return saveGraph(id, options);
   };
   try { assert.equal((await undo(guarded.workflowEditId)).body.code, 'WORKFLOW_CHANGED'); }
@@ -415,7 +415,7 @@ async function main() {
       const current = await store.readWorkflow(id);
       const graph = JSON.parse(JSON.stringify(current.graph));
       graph.nodes.find((node) => node.id === 'n1').params.text = 'concurrent save wins';
-      await saveGraph(id, { baseRev: current.rev, graph });
+      await saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph });
       return saveGraph(id, options);
     };
     assert.equal((await undo(outcome.workflowEditId)).body.code, 'WORKFLOW_CHANGED');

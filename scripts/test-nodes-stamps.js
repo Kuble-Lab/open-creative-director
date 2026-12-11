@@ -503,7 +503,7 @@ async function main() {
       const setItems = async (items) => {
         const current = await wfStore.readWorkflow(wf.id);
         const nodes = current.graph.nodes.map((item) => (item.id === 'l' ? { ...item, params: { items } } : item));
-        await wfStore.saveGraph(wf.id, { baseRev: current.rev, graph: { ...current.graph, nodes } });
+        await wfStore.saveGraph(wf.id, { actor: { system: true }, baseRev: current.rev, graph: { ...current.graph, nodes } });
       };
       await legacyize('i', ['a', 'b', 'c', 'd']);
       assert.equal('stamp' in (await history(wf.id, 'i'))[0], false);

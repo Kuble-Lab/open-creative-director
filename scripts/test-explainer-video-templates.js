@@ -476,7 +476,7 @@ async function run(iso, eleven) {
     // fewer, quicker: the film in 720p
     const graph = JSON.parse(JSON.stringify(created.graph));
     Object.assign(graph.nodes.find((node) => node.id === 'n9').params, { resolution: '720p', fps: '30' });
-    await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
 
     // the plan before anything ran: valid, the sum is not known (the research and the script decide the length)
     const plan0 = await engine.plan(id, { mode: 'all', user: STAFF });
@@ -609,7 +609,7 @@ async function run(iso, eleven) {
     const graph = JSON.parse(JSON.stringify(created.graph));
     graph.nodes.find((node) => node.id === 'n1').params.assets = [{ assetId: value.assetId, sessionId: created.sessionId }];
     Object.assign(graph.nodes.find((node) => node.id === 'n8').params, { resolution: '720p', fps: '30' });
-    await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
     answers.plan.push(planAnswer({ refs: ['S. 1', 'S. 2'], figure: { scene: 2, page: 2, bbox: [10, 20, 50, 30] } }));
     const runId = await engine.start(id, { mode: 'all', user: STAFF });
     const record = await engine.whenFinished(id, runId);
@@ -655,7 +655,7 @@ async function run(iso, eleven) {
     const graph = JSON.parse(JSON.stringify(created.graph));
     graph.nodes.find((node) => node.id === 'n14').params.asset = { assetId: photo.id, sessionId: created.sessionId };
     Object.assign(graph.nodes.find((node) => node.id === 'n9').params, { resolution: '720p', fps: '30' });
-    await flowStore.saveGraph(id, { baseRev: created.rev, graph });
+    await flowStore.saveGraph(id, { actor: { system: true }, baseRev: created.rev, graph });
     answers.plan.push(planAnswer({ presenter: true }));
     const runId = await engine.start(id, { mode: 'all', user: STAFF });
     const record = await engine.whenFinished(id, runId);

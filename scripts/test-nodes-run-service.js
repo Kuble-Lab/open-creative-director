@@ -757,7 +757,7 @@ async function run(iso) {
   assert.equal(view.steps.find((step) => step.paid).usd, null);
   // what blocks a start
   const incomplete = await service.prepare(v.s1, { templateId: 'paid-image', sourceSessionId: chat.id, inputs: { photo: img.id } });
-  await wfStore.saveGraph(incomplete.workflowId, {
+  await wfStore.saveGraph(incomplete.workflowId, { actor: { system: true },
     baseRev: incomplete.rev,
     graph: { ...(await wfStore.readWorkflow(incomplete.workflowId)).graph, nodes: (await wfStore.readWorkflow(incomplete.workflowId)).graph.nodes.map((item) => (item.id === 'n1' ? { ...item, params: { asset: null } } : item)) }
   });
@@ -807,7 +807,7 @@ async function run(iso) {
   assert.deepEqual(await wfStore.listRuns(sharedSpecific.id), [], 'no run was recorded for a refused start');
   // a workflow that became paid after the card showed "free": maxUsd 0 refuses it
   const wasFree = await mk(STAFF1, 'War kostenlos', freeGraph());
-  await wfStore.saveGraph(wasFree.id, { baseRev: wasFree.rev, graph: paidGraph() });
+  await wfStore.saveGraph(wasFree.id, { actor: { system: true }, baseRev: wasFree.rev, graph: paidGraph() });
   await rejects(service.start(v.s1, wasFree.id, { maxUsd: 0 }), 'COST_CHANGED');
   // a price in credits is not covered by dollars: it needs the credits the person accepted (nothing given counts as 0)
   await rejects(service.start(v.s1, hfOwn.id), 'CONFIRMATION_REQUIRED', (err) => assert.equal(err.estimateCredits, 2));
@@ -1017,7 +1017,7 @@ async function run(iso) {
   // the budget is checked again at the click: 0.6 left, a run holds 0.5, the next one for 0.5 is refused and starts nothing
   const gateFour = openGate();
   const smallOne = await service.prepare(v.p4, { templateId: 'paid-unknown' });
-  await wfStore.saveGraph(smallOne.workflowId, { baseRev: smallOne.rev, graph: paidGraph() });
+  await wfStore.saveGraph(smallOne.workflowId, { actor: { system: true }, baseRev: smallOne.rev, graph: paidGraph() });
   const smallTwo = await mk(P4, 'Zweiter', paidGraph(), { teamId: smallTeam.id });
   view = await service.estimate(v.p4, smallTwo.id);
   assert.equal(view.budget.enough, true, 'the card was fine when it was shown');

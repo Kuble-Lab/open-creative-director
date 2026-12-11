@@ -188,7 +188,7 @@ async function testBatch(tmpDir, created) {
   assert.equal(saved.graph.nodes.find((node) => node.id === 'n1').params.text, 'alpha\nbeta\ngamma');
 
   // an update without `app` keeps the stored app section
-  const updated = await wfStore.saveGraph(id, { baseRev: saved.rev, graph: saved.graph, name: 'WP7 app test renamed' });
+  const updated = await wfStore.saveGraph(id, { actor: { system: true }, baseRev: saved.rev, graph: saved.graph, name: 'WP7 app test renamed' });
   const after = await wfStore.readWorkflow(id);
   assert.equal(after.name, 'WP7 app test renamed');
   assert.equal(after.app.enabled, true);
@@ -296,20 +296,20 @@ async function testApprovalStore(tmpDir, created) {
 
   // a save without `app` keeps the stored section, mark included
   let current = await wfStore.readWorkflow(id);
-  await wfStore.saveGraph(id, { baseRev: current.rev, graph: current.graph, name: 'renamed' });
+  await wfStore.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph, name: 'renamed' });
   current = await wfStore.readWorkflow(id);
   assert.deepEqual(current.app.outputs, marked, 'a save without app keeps the mark');
   // a save with `app` is validated like an import: only `true` is a mark
   const wrongApp = { ...current.app, outputs: [{ node: 'n4', label: 'Cards', approve: 'yes' }] };
-  await wfStore.saveGraph(id, { baseRev: current.rev, graph: current.graph, app: wrongApp });
+  await wfStore.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph, app: wrongApp });
   current = await wfStore.readWorkflow(id);
   assert.deepEqual(current.app.outputs, [{ node: 'n4', label: 'Cards' }], 'a wrong value is no mark');
-  await wfStore.saveGraph(id, { baseRev: current.rev, graph: current.graph, app: { ...current.app, outputs: marked } });
+  await wfStore.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph, app: { ...current.app, outputs: marked } });
   current = await wfStore.readWorkflow(id);
   assert.deepEqual(current.app.outputs, marked);
   // the output node goes: the entry goes with it, and so does its mark
   const without = { ...current.graph, nodes: current.graph.nodes.filter((node) => node.id !== 'n4'), edges: current.graph.edges.filter((edge) => edge.to.node !== 'n4') };
-  await wfStore.saveGraph(id, { baseRev: current.rev, graph: without });
+  await wfStore.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: without });
   assert.deepEqual((await wfStore.readWorkflow(id)).app.outputs, [], 'the mark leaves with its output');
 
   // a later step and its hint take the same ways
@@ -321,11 +321,11 @@ async function testApprovalStore(tmpDir, created) {
   assert.deepEqual((await wfStore.readWorkflow(track(await wfStore.createWorkflow({ document: stagedExport })))).app.outputs, staged, 'and an import of that export keeps them');
   assert.deepEqual((await wfStore.readWorkflow(track(await wfStore.duplicateWorkflow(stagedId)))).app.outputs, staged, 'a copy keeps them');
   let stagedNow = await wfStore.readWorkflow(stagedId);
-  await wfStore.saveGraph(stagedId, { baseRev: stagedNow.rev, graph: stagedNow.graph, name: 'renamed' });
+  await wfStore.saveGraph(stagedId, { actor: { system: true }, baseRev: stagedNow.rev, graph: stagedNow.graph, name: 'renamed' });
   stagedNow = await wfStore.readWorkflow(stagedId);
   assert.deepEqual(stagedNow.app.outputs, staged, 'a save without app keeps them');
   // a step out of range is no mark; the hint stays for a mark given later
-  await wfStore.saveGraph(stagedId, { baseRev: stagedNow.rev, graph: stagedNow.graph, app: { ...stagedNow.app, outputs: [{ ...staged[0], approve: 6 }] } });
+  await wfStore.saveGraph(stagedId, { actor: { system: true }, baseRev: stagedNow.rev, graph: stagedNow.graph, app: { ...stagedNow.app, outputs: [{ ...staged[0], approve: 6 }] } });
   assert.deepEqual((await wfStore.readWorkflow(stagedId)).app.outputs, [{ node: 'n4', label: 'Cards', hint: 'Upload the song, then go on.' }]);
 }
 

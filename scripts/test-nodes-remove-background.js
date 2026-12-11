@@ -338,7 +338,7 @@ async function main() {
       sessions.push(workflow.sessionId);
       const current = await wfStore.readWorkflow(workflow.id);
       const node = (id, type, params = {}, x = 0) => ({ id, type, typeVersion: 1, x, y: 0, params });
-      await wfStore.saveGraph(workflow.id, {
+      await wfStore.saveGraph(workflow.id, { actor: { system: true },
         baseRev: current.rev,
         graph: {
           nodes: [node('i', 'input.image', { asset: { assetId: source.assetId, sessionId: workflow.sessionId } }), node('r', 'fal.remove_background', {}, 300), node('o', 'output.result', { label: 'Cutout' }, 600)],

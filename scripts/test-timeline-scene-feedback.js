@@ -117,7 +117,7 @@ async function main() {
     // The planner runs again with other texts: the edits no longer apply and the clips say so.
     const current = await store.readWorkflow(id);
     current.graph.nodes.find((entry) => entry.id === 'plan').params.token = 'v2';
-    await store.saveGraph(id, { baseRev: current.rev, graph: current.graph });
+    await store.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph });
     await run({ mode: 'selection', nodeIds: ['anim', 'lip'] });
     view = await service.getTimeline(id, 'cut');
     assert.equal(view.clips[1].feedbackStale, true);

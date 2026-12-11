@@ -44,7 +44,7 @@ async function fixture({ notes = false, complete } = {}) {
   async function edit(fn) {
     const current = await store.readWorkflow(id);
     fn(current.graph);
-    return store.saveGraph(id, { baseRev: current.rev, graph: current.graph });
+    return store.saveGraph(id, { actor: { system: true }, baseRev: current.rev, graph: current.graph });
   }
   async function run(request = {}) {
     const runId = await engine.start(id, request);
