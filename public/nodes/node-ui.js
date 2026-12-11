@@ -1442,10 +1442,10 @@
 
     // The layers of the Composer (image.composer): they are laid out on the stage of its editor (composer-ui.js); here how many there are
     // and the button that opens it (card and inspector).
-    if (kind === 'composition') {
+    if (kind === 'composition' || kind === 'video_composition') {
       const wrap = el('div', { class: 'nv-composition nv-nodrag' });
       const summary = el('span', { class: 'nv-composition-summary' });
-      const open = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-composition-open' }, icon('layers', 14), el('span', { text: T('nodes.composer.open') }));
+      const open = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-composition-open' }, icon('layers', 14), el('span', { text: T(kind === 'video_composition' ? 'nodes.vcomposer.open' : 'nodes.composer.open') }));
       let current = value;
       const show = (next) => {
         current = next;

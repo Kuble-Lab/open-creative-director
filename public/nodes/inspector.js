@@ -960,7 +960,7 @@
             fieldOptions.action = { icon: 'extract', label: ui.T('nodes.prompt.extractShort'), title: ui.T('nodes.prompt.extract'), onClick: () => cb.onExtractPrompt(node.id, extractPort.id) };
           }
           // the layers of the Composer are laid out in its editor, not typed into an app form
-          if (cb.app && param.kind !== 'composition') {
+          if (cb.app && !['composition', 'video_composition'].includes(param.kind)) {
             const active = cb.app.isExposed(node.id, param.id);
             fieldOptions.expose = {
               active,

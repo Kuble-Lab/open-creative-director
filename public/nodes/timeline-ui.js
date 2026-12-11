@@ -43,28 +43,7 @@
 
   /* ---------- waveform peaks, decoded once per asset ---------- */
 
-  const peakCache = new Map(); // asset id -> Promise<number[] | null>
-  let audioContext = null;
-  function peaksOf(asset) {
-    if (!asset || !asset.url) return Promise.resolve(null);
-    const key = asset.id || asset.url;
-    if (peakCache.has(key)) return peakCache.get(key);
-    const Context = global.AudioContext || global.webkitAudioContext;
-    const promise = !Context || typeof global.fetch !== 'function' ? Promise.resolve(null) : global.fetch(url(asset), { credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
-      .then((buffer) => {
-        audioContext = audioContext || new Context();
-        return audioContext.decodeAudioData(buffer);
-      })
-      .then((decoded) => {
-        const channels = [];
-        for (let index = 0; index < decoded.numberOfChannels; index++) channels.push(decoded.getChannelData(index));
-        return tl.peaks(channels, Math.max(200, Math.min(8192, Math.round(decoded.duration * 50))));
-      })
-      .catch(() => null);
-    peakCache.set(key, promise);
-    return promise;
-  }
+  const { peaksOf } = OCD.waveform;
 
   /* ---------- the overlay ---------- */
 
@@ -405,7 +384,7 @@
           const time = from + x / scale - piece.start;
           if (time < 0) continue;
           if (time >= piece.duration) break;
-          const value = peaks[Math.min(peaks.length - 1, Math.floor((time / real) * peaks.length))] || 0;
+          const value = OCD.waveform.sample(peaks, time, real);
           const bar = Math.max(1, value * (height - 4));
           context.fillRect(x, (height - bar) / 2, 1, bar);
         }

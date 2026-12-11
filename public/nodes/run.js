@@ -1841,9 +1841,9 @@
       const edgesTo = (port) => st.graph.edges.filter((edge) => edge.to.node === nodeId && edge.to.port === port);
       const ownValue = (from, kind) => {
         if (!from) return undefined;
-        if (kind === 'image' && from.type === 'input.image' && from.params && from.params.asset && from.params.asset.url) return { ...from.params.asset, type: 'image' };
-        if (kind === 'image' && from.type === 'input.media_list' && Array.isArray(from.params && from.params.assets)) {
-          return { type: 'list', items: from.params.assets.filter((item) => item && item.type === 'image' && item.url) };
+        if (['image', 'video', 'audio'].includes(kind) && from.type === `input.${kind}` && from.params && from.params.asset && from.params.asset.url) return { ...from.params.asset, type: kind };
+        if (['image', 'video', 'audio'].includes(kind) && from.type === 'input.media_list' && Array.isArray(from.params && from.params.assets)) {
+          return { type: 'list', items: from.params.assets.filter((item) => item && item.type === kind && item.url) };
         }
         if (kind === 'text' && ['input.text', 'input.prompt'].includes(from.type)) return { type: 'text', value: String((from.params && (from.params.text ?? from.params.prompt)) || '') };
         return undefined;
@@ -1861,7 +1861,7 @@
             // a layer of "Split into layers" brings its own name and where it sat in the whole image (box, percent)
             const own = item && typeof item.label === 'string' && item.label.trim() ? item.label.trim() : '';
             const box = item && item.box && typeof item.box === 'object' ? item.box : null;
-            if (kind === 'image') out.push({ value: item && item.type === 'image' && item.url ? item : null, label: own || label, ...(box ? { box } : {}) });
+            if (['image', 'video', 'audio'].includes(kind)) out.push({ value: item && item.type === kind && item.url ? item : null, label: own || label, ...(box ? { box } : {}) });
             else out.push({ text: item && item.type === 'text' && typeof item.value === 'string' ? item.value : null, label });
           }
         }
@@ -1874,7 +1874,7 @@
         const value = variant ? variant[brandEdge.from.port] : null;
         brand = value && value.type === 'text' && OCD.composerModel ? OCD.composerModel.parseProfile(value.value) : null;
       }
-      return { images: collect('images', 'image'), texts: collect('texts', 'text'), brand };
+      return { images: collect('images', 'image'), videos: collect('videos', 'video'), audios: collect('audios', 'audio'), texts: collect('texts', 'text'), brand };
     }
 
     /* ----- inspector data ----- */
