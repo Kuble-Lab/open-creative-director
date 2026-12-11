@@ -135,9 +135,15 @@
     const playhead = el('span', { class: 'nv-tl-playhead', 'aria-hidden': 'true' });
     const inner = el('div', { class: 'nv-tl-inner' }, ruler, sectionsRow, clipsRow, wordsRow, waveRow, playhead);
     const scroller = el('div', { class: 'nv-tl-scroll nv-scroll' }, inner);
+    const filmFindings = el('div', { class: 'nv-tl-findings nv-scroll' });
+    function findingRow(f) {
+      const label = T(`nodes.timeline.finding.${f.severity}`);
+      return el('div', { class: 'nv-tl-finding', dataset: { severity: f.severity } },
+        el('span', { text: `${label} · ${f.start}–${f.end} s · ${f.who ? f.who + ' · ' : ''}${f.message}` }));
+    }
     const bottom = el('section', { class: 'nv-tl-bottom', 'aria-label': T('nodes.timeline.film') },
       el('div', { class: 'nv-tl-toolbar' }, legend, filterSeg.el, el('div', { class: 'nv-tl-zooms' }, zoomOut, zoomFit, zoomIn)),
-      overview, scroller);
+      filmFindings, overview, scroller);
     const message = el('div', { class: 'nv-tl-message' });
     root.append(top, el('div', { class: 'nv-tl-main' }, player, detail), bottom, message, audio);
 
@@ -183,6 +189,8 @@
     }
 
     function setModel(next) {
+      filmFindings.textContent = '';
+      for (const f of next?.review?.unassigned || []) filmFindings.append(findingRow(f));
       model = next;
       if (!model) return;
       if (!selected()) {
@@ -313,6 +321,12 @@
         el('span', { class: 'nv-tl-clip-text' },
           el('span', { class: 'nv-tl-clip-label', text: label }),
           el('span', { class: 'nv-tl-clip-sub', text: `${kindLabel(clip.kind)} · ${clip.duration.toFixed(1)} s` })));
+        const severity = ['error', 'warning'].find(level => clip.findings?.some(f => f.severity === level));
+        if (severity) {
+          button.dataset.severity = severity;
+          button.title += ' · ' + clip.findings.map(f => f.message).join(' · ');
+          button.setAttribute('aria-label', button.title);
+        }
         if (entry.overWidth > 0) button.append(el('span', { class: 'nv-tl-over', style: `width:${entry.overWidth}px`, title: T('nodes.timeline.over', { seconds: clip.over.toFixed(1) }) }));
         button.classList.toggle('is-selected', clip.key === selectedKey);
         button.addEventListener('click', () => select(clip.key));
@@ -452,6 +466,8 @@
       approve.disabled = busy || running || !clip.asset;
       approve.addEventListener('click', () => review([clip.key], status === 'approved' ? 'open' : 'approved'));
 
+      const rows = (clip.findings || []).map(findingRow);
+      for (const row of rows) detail.append(row);
       if (clip.feedbackCapability) {
         const field = el('textarea', { class: 'nv-input nv-tl-feedback', rows: '3', maxlength: '8000', placeholder: T('nodes.timeline.feedbackPlaceholder'), 'aria-label': T('nodes.timeline.feedback') });
         field.value = drafts.get(clip.key) || '';
@@ -463,6 +479,18 @@
         field.addEventListener('input', () => {
           drafts.set(clip.key, field.value);
           sync();
+        });
+        rows.forEach((row, i) => {
+          const suggestion = clip.findings[i].suggested_feedback;
+          if (!suggestion) return;
+          const take = el('button', { type: 'button', class: 'nv-btn', text: T('nodes.timeline.takeFeedback') });
+          take.addEventListener('click', () => {
+            field.value = suggestion.slice(0, 8000);
+            drafts.set(clip.key, field.value);
+            sync();
+            field.focus();
+          });
+          row.append(take);
         });
         send.addEventListener('click', () => feedback(clip, field.value));
         sync();

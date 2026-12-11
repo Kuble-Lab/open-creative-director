@@ -50,6 +50,7 @@
     'Higgsfield is not connected': 'nodes.reason.higgsfield',
     'FAL_KEY is not set': 'nodes.reason.fal',
     'JUICE_API_KEY is not set': 'nodes.reason.juice',
+    'OPENAI_API_KEY is not set': 'nodes.reason.openai',
     'VIVIX_API_KEY is not set': 'nodes.reason.vivix',
     'ELEVENLABS_API_KEY is not set': 'nodes.reason.elevenlabs',
     'No render node configured': 'nodes.reason.rendernode',
@@ -1542,6 +1543,20 @@
         },
         get: parse
       };
+    }
+
+    if (kind === 'tags' && Array.isArray(param.options)) {
+      const wrap = el('div', { class: 'nv-nodrag', role: 'group', 'aria-label': paramLabel(param.id) });
+      const boxes = param.options.map(option => {
+        const box = el('input', { type: 'checkbox', value: option });
+        wrap.append(el('label', { style: 'display:block' }, box, el('span', { text: optionLabelOf(param, option) })));
+        return box;
+      });
+      const get = () => boxes.filter(box => box.checked).map(box => box.value);
+      const set = tags => boxes.forEach(box => { box.checked = (tags || []).includes(box.value); });
+      set(value);
+      wrap.addEventListener('change', () => ctx.onChange(get(), { commit: true }));
+      return { el: wrap, get, set };
     }
 
     if (kind === 'tags') {
