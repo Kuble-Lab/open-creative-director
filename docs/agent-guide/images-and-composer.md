@@ -28,9 +28,22 @@ All Composer tools are refused while a run of the workflow is active; pass `rev`
 
 ## The Video Composer (node video.composer)
 The Composer over time: a node that draws an MP4 film from layers on a stage and a time line. Inputs: "videos", "images", "audios" (each any number, in order), "texts", "brand". Params: "layers" ({"layers":[...]}, format in list_node_types: every layer has "start" and "duration" in seconds, visual layers "enter"/"exit" animations, videos and sounds "trim_in", "volume", "muted", "loop", sounds "fade_in"/"fade_out"), "format" (16:9, 9:16 or 1:1), "duration" ("auto" = the end of the last layer, or seconds up to 180), "background", "quality" (draft, standard, high). Fixed 30 fps. The node keeps its own files (pictures, films and sounds) in "assets"; a layer with "asset" uses one of them instead of an input.
-1. Read the node with get_workflow include_graph; change "layers" with edit_workflow set_params (the whole value, bottom layer first). A video layer with "input" 0 shows the first connected video; its sound is mixed in unless "muted".
-2. Draw it with `run_workflow` mode node (free, on the render nodes; a film of 3 minutes takes several minutes) and read get_workflow_results.
-Limits: 60 layers, 16 videos, 16 images, 8 sounds; at most 10 videos and images may be on the stage at the same moment.
+Work with the dedicated tools as in the editor:
+1. `get_video_composer` with "workflow_id" and "node_id" shows the stage, effective film length, layers bottom first, connected inputs per port (indices, labels and known media lengths), limits, "rev" and workflow URL. A video layer with "input" 0 uses the first video; "asset" selects a stored file instead. Its sound is mixed in unless "muted".
+2. `edit_video_composer` with "workflow_id", "node_id", "rev" and "operations" edits all layers and the stage in one revision. Use "add_layer", "update_layer" ("layer_id", "set"; identity and type stay fixed), "remove_layer", "move_layer" (stacking order, bottom = index 0), "set_stage" or "retime_layer" ("start", "duration", "trim_in"). Editing is free and does not render. Example "operations":
+
+```json
+[
+  {"op":"set_stage","format":"9:16","duration":"auto","quality":"standard"},
+  {"op":"add_layer","layer":{"type":"video","input":0,"start":0,"duration":4,"volume":0.3},"position":"bottom"},
+  {"op":"add_layer","layer":{"type":"text","text":"A new story","start":0,"duration":3,"enter":{"type":"slide-up","duration":0.5}},"position":"top"}
+]
+```
+
+Use returned layer ids in later operations, for example {"op":"retime_layer","layer_id":"l1","start":3.5,"duration":4,"trim_in":1}. Times round to frames. Read again after a revision conflict. Active runs, writable workflow access, module locks and layer locks follow the same rules as the editor; ask the owner to unlock a protected node or layer.
+3. Render with `run_workflow`, "workflow_id", "mode": "node", "node_ids": [the Composer node], "max_usd": 0, then read `get_workflow_results`. Local processing has no provider costs; a configured render node is required (a film of 3 minutes takes several minutes).
+
+Limits: 60 layers, 180 seconds, 16 videos, 16 images, 8 sounds, 8 text layers and fixed 30 fps; at most 10 videos and images may be on the stage at the same moment. The template Social video with Composer supplies three overlapping clips, a title, a lower third, music and a localized closing card.
 
 Visual layers accept "keys": at most 32 sparse entries {"at":seconds,"x":percent,"y":percent,"w":percent,"h":percent,"rotation":degrees,"opacity":0..1,"scale":0.05..10,"ease":"ease-in-out"}. All value fields are optional; "at" is relative to the layer start, rounded to 30 fps, unique and sorted within 0.."duration". Each property interpolates independently with the left key's "ease": linear, ease-in, ease-out, ease-in-out (default), or hold (jump at the next key). Before/after its track, a property keeps the first/last value; a property without keys keeps its base value. Enter/exit apply on top. The editor's Keyframes section sets a key at the playhead; after the first key, stage gestures and geometry fields automatically edit/create a key there. Timeline diamonds seek, drag frame-exactly, and Delete removes the selected key; each gesture is one undo step. Locks apply.
 

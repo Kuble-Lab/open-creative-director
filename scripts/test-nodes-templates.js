@@ -59,6 +59,7 @@ const EXPECTED = [
   'series-shots',
   'sketch-illustration',
   'social-clips',
+  'social-video-composer',
   'song-from-idea',
   'storyboard-clips',
   'suno-song',
@@ -76,7 +77,7 @@ const EXPECTED = [
 const HIGGSFIELD_TEMPLATES = ['dub-clip', 'genjutsu-people-in-video'];
 const MAGNIFIC_TEMPLATES = ['ad-spot', 'ad-spot-portrait'];
 const FOR_PARTICIPANTS = EXPECTED.filter((id) => !HIGGSFIELD_TEMPLATES.includes(id) && !MAGNIFIC_TEMPLATES.includes(id));
-const FREE = ['image-formats', 'photo-slideshow', 'text-on-video'];
+const FREE = ['image-formats', 'photo-slideshow', 'social-video-composer', 'text-on-video'];
 
 // requirement keys that a node type needs (mirrors the availability predicates of the node modules)
 function requirementsOf(type) {
@@ -84,6 +85,7 @@ function requirementsOf(type) {
   if (type.startsWith('llm.')) keys.push('openrouter');
   else if (['image.generate', 'image.edit', 'image.relight', 'video.seedance', 'video.generate'].includes(type)) keys.push('openrouter');
   else if (type === 'music_video.plan' || type === 'music_video.hud_plan') keys.push('openrouter', 'ffmpeg');
+  else if (type === 'video.composer') keys.push('rendernode', 'ffmpeg');
   else if (type === 'music_video.hud_render') keys.push('rendernode', 'ffmpeg');
   else if (type === 'explainer.plan') keys.push('openrouter');
   else if (type === 'audio.dialogue') keys.push('elevenlabs', 'ffmpeg');
