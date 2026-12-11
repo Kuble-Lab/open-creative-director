@@ -89,6 +89,28 @@ async function main() {
       assert.equal((await costs.readCosts()).filter((entry) => entry.bookingId === bookingId).length, 1);
       assert.equal(settled.length, countBefore + 1);
     }
+    // No provider or list price: charge the guest once, capped at the reservation.
+    const { FLAT_BILLING, FLAT_USD } = require('../lib/billing/prices');
+    const access = require('../lib/access');
+    const viewerOf = access.viewerOf;
+    access.viewerOf = (req) => viewerOf(req, { AUTH_WHOAMI_URL: 'https://example.invalid', INTERNAL_EMAIL_DOMAINS: 'internal.example' });
+    for (const source of ['openrouter', 'fal']) {
+      const kind = source === 'fal' ? 'image' : 'video';
+      const asset = await store.reserveAsset(session.id, { kind, ext: kind === 'image' ? '.png' : '.mp4' });
+      const job = { jobId: 'flat-' + source, assetId: asset.id, file: asset.file, source, status: 'pending', model: 'test/model',
+        kind, user: 'guest@example.org', createdAt: new Date().toISOString(), reservedUsd: 0.09 };
+      await store.mutateSession(session.id, (saved) => saved.jobs.push(job));
+      if (source === 'fal') await poller.handleFalCompleted(session.id, job, {}, { kind, url: 'https://example.invalid/image.png' });
+      else await poller.handleCompleted(session.id, job, {});
+      const row = (await costs.readCosts()).at(-1);
+      assert.equal(row.assetId, job.assetId);
+      assert.equal(row.billing, FLAT_BILLING);
+      assert.equal(row.cost, Math.min(0.09, FLAT_USD.job()));
+      assert.equal(settled.at(-1).amount, row.cost);
+      assert.equal((await store.readSession(session.id)).jobs.at(-1).costEstimated, true);
+    }
+    access.viewerOf = viewerOf;
+
     const tools = require('../lib/tools');
     fal.hasKey = () => true;
     fal.submit = async () => ({ requestId: 'mcp-persisted' });
