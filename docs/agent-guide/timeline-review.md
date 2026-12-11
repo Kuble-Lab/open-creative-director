@@ -11,6 +11,11 @@ Cutting nodes (music video edit, explainer edit, concat) have a timeline: which 
 
 The rewrite is a small paid language model call and saves the workflow, but no clip is made. The answer has run_request (mode items on the producer node). Pass it to `estimate_run`, ask the person, then pass it to `run_workflow` with max_usd: only the changed still and that clip are made again, everything else comes from the cache. Empty text returns only the run request to make the clip again unchanged.
 
+## Video review feedback
+Use `apply_video_review_feedback` with workflow_id and the cutting node_id. Choose finding_ids from `get_timeline` or set severity to error (default) or warning (includes errors). Optionally supply text_override keyed by finding ID. Each affected clip receives one combined feedback. Prompt rewrites can incur small charges within the account budget. No clip starts.
+
+Check applied and skipped before continuing. If run_request is null there is nothing to run. Otherwise pass it unchanged with workflow_id to `estimate_run`. Mode items uses node_id and items for one producer or item_groups for several. Keep strict_items enabled so a pending change to another item on a targeted producer stops the run. After the person agrees, use `run_workflow` with the same request and max_usd.
+
 ## Stale feedback
 Feedback is stored as an edit of one list item and only applies while the text before it is unchanged. When the plan is made again (for example the planner ran again after an input changed), the earlier feedback stops applying and get_timeline marks the clip with feedback_stale. `reapply_timeline_feedback` rewrites the new prompts of these clips with their last feedback (one model call per clip) and returns one run_request (mode selection on the producing nodes) for `estimate_run` and `run_workflow`.
 

@@ -86,7 +86,8 @@
     const progress = el('div', { class: 'nv-tl-progress' }, progressText, el('span', { class: 'nv-tl-progress-bar', 'aria-hidden': 'true' }, progressFill));
     const countsEl = el('div', { class: 'nv-tl-counts' });
     const approveKindBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-tl-approve-kind' });
-    // feedback whose prompt edit no longer applies (the text before it changed, e.g. the plan was made again)
+    let reviewBatch = null;
+    const batchBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm hidden' });
     const reapplyBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-tl-reapply hidden', title: T('nodes.timeline.staleHint') });
     const gateSwitch = el('button', { type: 'button', class: 'nv-switch', role: 'switch', 'aria-checked': 'false', 'aria-label': T('nodes.timeline.gate') }, el('span', { class: 'nv-switch-knob' }));
     const gate = el('label', { class: 'nv-tl-gate', title: T('nodes.timeline.gateHint') }, gateSwitch, el('span', { text: T('nodes.timeline.gate') }));
@@ -94,7 +95,7 @@
     const closeBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-icon nv-tl-close', title: T('nodes.common.close'), 'aria-label': T('nodes.common.close') }, icon('x', 16));
     const top = el('header', { class: 'nv-tl-top' },
       el('div', { class: 'nv-tl-title' }, icon('video', 16), name), progress, countsEl,
-      el('div', { class: 'nv-tl-top-actions' }, reapplyBtn, approveKindBtn, gate, renderBtn, closeBtn));
+      el('div', { class: 'nv-tl-top-actions' }, batchBtn, reapplyBtn, approveKindBtn, gate, renderBtn, closeBtn));
 
     const video = el('video', { class: 'nv-tl-video', playsinline: true, preload: 'metadata' });
     const audio = el('audio', { preload: 'auto' });
@@ -184,7 +185,7 @@
     // the run as timeline.js reads it: a run of single items this overlay started names its items, any other run its nodes
     function runView() {
       const run = deps.getRun() || {};
-      if (pending && run.active) return { active: true, mode: 'items', nodeId: pending.nodeId, items: pending.items, nodes: run.nodes };
+      if (pending && run.active) return { active: true, mode: 'items', ...pending, nodes: run.nodes };
       return run;
     }
 
@@ -254,6 +255,12 @@
       approveKindBtn.textContent = T('nodes.timeline.approveKind', { kind: kindLabel(kind), count: approvable.length });
       approveKindBtn.classList.toggle('hidden', !kind);
       approveKindBtn.disabled = busy || !approvable.length || Boolean(deps.getRun() && deps.getRun().active);
+      if (reviewBatch && reviewBatch.rev !== deps.savedRev()) reviewBatch = null;
+      const hasErrors = clips().some(c => !c.missing && c.feedbackCapability && c.findings?.some(f => f.severity === 'error' && f.suggested_feedback));
+      batchBtn.classList.toggle('hidden', !reviewBatch && !hasErrors);
+      batchBtn.textContent = T(reviewBatch ? 'nodes.timeline.remakeBatch' : 'nodes.timeline.applyErrors');
+      batchBtn.title = T(reviewBatch ? 'nodes.timeline.remakeBatch' : 'nodes.timeline.applyErrorsHint');
+      batchBtn.disabled = busy || Boolean(deps.getRun()?.active);
       const stale = staleClips();
       reapplyBtn.classList.toggle('hidden', !stale.length);
       reapplyBtn.textContent = T('nodes.timeline.reapplyAll', { count: stale.length });
@@ -744,6 +751,10 @@
     // this page takes that graph over and then starts the run of this one item through the normal cost path.
     // Sends the feedback (the server rewrites the prompts and saves the workflow); null after an error, already shown.
     async function rewrite(clip, text) {
+      return saveFeedback(rev => api.timelineFeedback(workflowId, nodeId, clip.key, { text, rev }));
+    }
+
+    async function saveFeedback(send) {
       let answer = null;
       let adoptedRev = null;
       let release = () => {};
@@ -752,7 +763,7 @@
         const rev = deps.savedRev();
         if (rev === null || rev === undefined) throw Object.assign(new Error('unsaved'), { code: 'REV_CONFLICT' });
         release = deps.holdExternalSaves(workflowId);
-        answer = await api.timelineFeedback(workflowId, nodeId, clip.key, { text, rev });
+        answer = await send(rev);
         if (answer.rev !== rev) {
           const adopted = await deps.adoptServerEdit({ baseRev: rev, rev: answer.rev }, workflowId);
           if (!adopted || !adopted.ok) throw Object.assign(new Error('conflict'), { code: 'REV_CONFLICT' });
@@ -834,6 +845,27 @@
       paintKey = '';
       paintHeader();
     });
+    batchBtn.addEventListener('click', async () => {
+      if (busy || deps.getRun()?.active) return;
+      const batch = reviewBatch;
+      stopPlay();
+      setBusy(true);
+      if (batch) {
+        if (batch.rev !== deps.savedRev()) {
+          setBusy(false);
+          return load();
+        }
+        return startAfterRewrite(batch.runRequest, batch.runRequest);
+      }
+      const answer = await saveFeedback(rev => api.videoReviewFeedback(workflowId, nodeId, { rev, severity: 'error' }));
+      if (closed) return;
+      if (answer) {
+        reviewBatch = answer.runRequest ? answer : null;
+        ui.toast(T('nodes.timeline.batchResult', { count: answer.applied.length, skipped: answer.skipped.length }));
+        await load();
+      }
+      if (!closed) setBusy(false);
+    });
     reapplyBtn.addEventListener('click', () => reapplyAll());
     approveKindBtn.addEventListener('click', () => {
       const clip = selected();
@@ -893,6 +925,7 @@
     function onRun() {
       if (closed) return;
       const active = Boolean(deps.getRun() && deps.getRun().active);
+      if (active) reviewBatch = null;
       if (wasActive && !active) {
         pending = null;
         if (!busy) load();

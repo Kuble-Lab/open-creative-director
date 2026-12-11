@@ -465,6 +465,8 @@ function testRunRequest() {
   assert.deepEqual(run.buildRunRequest({ mode: 'node', nodeIds: ['n1'], force: true }), { mode: 'node', force: true, nodeIds: ['n1'] });
   assert.deepEqual(run.buildRunRequest({ mode: 'selection', nodeIds: ['a', 'b'], rev: 1.5 }), { mode: 'selection', force: false, nodeIds: ['a', 'b'] }, 'rev must be an integer');
   const ids = ['a'];
+  const itemGroups = [{ nodeId: 'a', items: [0] }, { nodeId: 'b', items: [2] }];
+  assert.deepEqual(run.buildRunRequest({ mode: 'items', itemGroups, strictItems: true }), { mode: 'items', force: false, itemGroups, strictItems: true });
   const request = run.buildRunRequest({ mode: 'selection', nodeIds: ids });
   ids.push('b');
   assert.deepEqual(request.nodeIds, ['a'], 'node ids are copied');

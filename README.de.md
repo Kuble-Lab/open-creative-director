@@ -482,6 +482,7 @@ location /supercomputer/ {
 | `get_timeline` | Lesen | Clips eines Schnitts in der Timeline-Abnahme: Platz, Status, Herkunft, Standbild, Feedback |
 | `review_timeline_clips` | Starten | Timeline-Clips abnehmen oder wieder öffnen |
 | `timeline_clip_feedback` | Starten | Feedback zu einem Clip (auch zu seinem Standbild); gibt den Lauf-Auftrag zurück |
+| `apply_video_review_feedback` | Starten | Ausgewählte Prüfbefunde pro Clip als Feedback speichern und einen gemeinsamen Laufauftrag zurückgeben |
 | `reapply_timeline_feedback` | Starten | Feedback erneut anwenden, das nach neuem Plan nicht mehr greift; gibt den Lauf-Auftrag zurück |
 | `resume_run` | Lesen und starten | Setzt awaiting_approval nach dem Ja der Person fort, mit run_id und max_usd |
 | `duplicate_workflow` | Lesen und starten | Kopiert einen Workflow, optional mit neuem Namen |

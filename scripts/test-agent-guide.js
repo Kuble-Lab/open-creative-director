@@ -16,7 +16,7 @@ const TOOL_NAMES = new Set([
   'list_influencers', 'get_influencer', 'create_influencer', 'update_influencer', 'add_influencer_image',
   'get_influencer_site', 'update_influencer_site', 'add_influencer_site_item',
   'remove_influencer_site_item', 'publish_influencer_site',
-  'get_timeline', 'review_timeline_clips', 'timeline_clip_feedback', 'reapply_timeline_feedback',
+  'get_timeline', 'review_timeline_clips', 'timeline_clip_feedback', 'apply_video_review_feedback', 'reapply_timeline_feedback',
   'get_composer', 'edit_composer', 'split_composer_layer', 'composer_natural_finish', 'composer_text_to_layers'
 ]);
 
