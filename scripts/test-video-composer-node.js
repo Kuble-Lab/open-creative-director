@@ -13,6 +13,7 @@ const path = require('path');
 
 const model = require('../public/nodes/video-composer-model');
 const chunksLib = require('../lib/video-composer/chunks');
+const { audioMixArgs } = require('../lib/video-composer/audio');
 const ffmpeg = require('../lib/ffmpeg');
 const store = require('../lib/store');
 const tools = require('../lib/tools');
@@ -118,6 +119,24 @@ async function run(args, timeoutMs = 120000) {
   return ffmpeg.runProcess(ffmpeg.binaries().ffmpeg, ['-nostdin', '-v', 'error', '-y', ...args], { timeoutMs });
 }
 
+async function testMixWithoutTimestamps(clipFile, songFile, scratch) {
+  const outFile = path.join(scratch, 'mix.mp4');
+  const args = audioMixArgs({
+    videoFile: clipFile, outFile, duration: 3,
+    tracks: [{ file: clipFile, duration: 2 }, { file: songFile, duration: 2.5 }]
+  });
+  // Reproduce amix losing timestamps when its first input ends, independently of decoder scheduling.
+  // With unbounded padding, -xerror stops the broken mux at the first backwards timestamp.
+  const graph = args.indexOf('-filter_complex') + 1;
+  assert.match(args[graph], /amix=/);
+  args[graph] = args[graph].replace(/amix=[^,;]+/, "$&,asetpts='if(gte(T,2),NAN,PTS)'");
+  await run(['-xerror', ...args], 10000);
+  const { stdout } = await ffmpeg.runProcess(ffmpeg.binaries().ffprobe, [
+    '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', outFile
+  ]);
+  assert.ok(Math.abs(Number(stdout) - 3) < 0.05, `mixed audio including padding should last 3 s, got ${stdout}`);
+}
+
 async function testExecute() {
   if (!ffmpeg.binaries().available) {
     console.log('skip testExecute (ffmpeg missing)');
@@ -138,6 +157,7 @@ async function testExecute() {
     await run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clipFile]);
     const songFile = path.join(scratch, 'song.m4a');
     await run(['-f', 'lavfi', '-i', 'sine=frequency=220:duration=3', '-c:a', 'aac', songFile]);
+    await testMixWithoutTimestamps(clipFile, songFile, scratch);
     const imageFile = path.join(scratch, 'image.png');
     await run(['-f', 'lavfi', '-i', 'color=c=red:size=64x64', '-frames:v', '1', imageFile]);
     const clip = await assets.saveOutputFile(sessionId, { kind: 'video', ext: '.mp4', sourceFile: clipFile, prompt: 'clip', cost: 0, duration: 2 });
