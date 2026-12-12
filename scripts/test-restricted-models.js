@@ -95,7 +95,12 @@ function testUnits() {
   const participant = { active: true, email: 'p@x.example', kind: 'participant' };
   const guest = { active: true, email: 'g@x.example', kind: 'guest' };
   const internal = { active: true, email: 'i@x.example', kind: 'internal' };
-  assert.equal(access.isRestricted(participant), true);
+  const astra = 'chatgpt/gpt-6.3-astra';
+  assert.equal(access.modelAllowed(internal, astra), true);
+  for (const viewer of [participant, guest]) {
+    assert.equal(access.isRestricted(viewer), true);
+    assert.equal(access.modelAllowed(viewer, astra), false);
+  }
   const list = ['b/two', 'z/other'];
   assert.equal(access.brainModelAllowed(participant, 'a/one', list), false);
   assert.equal(access.brainModelAllowed(participant, 'b/two', list), true);
@@ -224,6 +229,7 @@ async function runWith(iso) {
   assert.ok(admin.brainModels.some((m) => m.startsWith('chatgpt/')), 'and the subscription models');
   assert.equal(admin.defaultBrain, OPUS);
   const staff = await configOf(STAFF);
+  assert.equal(staff.brainModels.find((m) => m.startsWith('chatgpt/')), 'chatgpt/gpt-6.3-astra');
   assert.deepEqual(staff.brainModels.filter((m) => !m.startsWith('chatgpt/')), FULL, 'internal people are not restricted');
   for (const who of [P1, GUEST]) {
     const view = await configOf(who);

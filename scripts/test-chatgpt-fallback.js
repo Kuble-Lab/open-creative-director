@@ -161,6 +161,7 @@ async function testClassification(chatgptMod, fb) {
   assert.equal(reason(null), null);
   assert.equal(reason(err(0, null)), null, 'an error without a kind');
 
+  assert.equal(fb.replacementModel('chatgpt/gpt-6.3-astra'), 'openai/gpt-6.3-astra');
   assert.equal(fb.replacementModel('chatgpt/gpt-6.1-sol'), 'openai/gpt-6.1-sol');
   assert.equal(fb.replacementModel('chatgpt/gpt-5.6-luna'), 'openai/gpt-5.6-luna');
   assert.equal(fb.isSubscriptionModel('chatgpt/x'), true);
