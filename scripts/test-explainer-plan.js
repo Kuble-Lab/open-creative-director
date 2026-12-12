@@ -726,6 +726,7 @@ function testSourcesAndPrice() {
   assert.equal(plan.retrievedDateOf('[1] A — https://a.example (consultado 2026-09-05)'), '2026-09-05');
   assert.equal(plan.retrievedDateOf('[2] A title — https://b.example'), '');
   // the price: 2300 tokens a PDF page, about 10000 tokens of output; Opus 4 / 20 USD per million
+  assert.equal(plan.estimateUsd({ model: 'openai/gpt-6.3-astra' }), 0.424); // 3000 input, 10000 output
   const opus = plan.estimateUsd({ model: 'anthropic/claude-opus-5.5', pdfPages: 20, textChars: 30000, verify: false });
   assert.ok(opus > 0.2 && opus < 0.5, `Opus, 20 pages: ${opus}`);
   assert.equal(opus, Math.round(((3000 + 10000 + 20 * 2300) * 4 + 10000 * 20) / 1e6 * 10000) / 10000);

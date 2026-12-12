@@ -7,7 +7,7 @@
 
 const assert = require('node:assert/strict');
 
-const { app } = require('../server');
+const { app, publicRuntimeConfig } = require('../server');
 const chatgpt = require('../lib/chatgpt');
 
 function routeHandler(path, method = 'get') {
@@ -38,10 +38,13 @@ async function main() {
   process.env.AUTH_WHOAMI_URL = '';
 
   try {
+    const aboModelle = (kind) => publicRuntimeConfig({ active: true, email: 'user@example.com', kind })
+      .brainModels.filter((model) => model.startsWith('chatgpt/'));
+
     // Fall 1: gespeicherter Token, aber der Refresh scheitert -> der Client raeumt
     // auf, der Endpunkt meldet ehrlich «nicht verbunden».
     let ensureAufrufe = 0;
-    let gespeichert = { connected: true, plan: 'pro', expiresAt: Date.now() - 1000, models: ['chatgpt/gpt-5.6-sol'] };
+    let gespeichert = { connected: true, plan: 'pro', expiresAt: Date.now() - 1000, models: chatgpt.BRAIN_MODELS };
     chatgpt.status = () => gespeichert;
     chatgpt.ensureAccessToken = async () => {
       ensureAufrufe += 1;
@@ -54,12 +57,19 @@ async function main() {
     assert.equal(abgelaufen.body.connected, false, 'eine tote Verbindung darf nicht als verbunden gelten');
     assert.deepEqual(abgelaufen.body.models, [], 'ohne Verbindung keine Abo-Modelle');
 
+    assert.deepEqual(aboModelle('internal'), []);
+
     // Fall 2: alles in Ordnung -> Status bleibt verbunden.
-    gespeichert = { connected: true, plan: 'pro', expiresAt: Date.now() + 3600000, models: ['chatgpt/gpt-5.6-sol'] };
+    gespeichert = { connected: true, plan: 'pro', expiresAt: Date.now() + 3600000, models: chatgpt.BRAIN_MODELS };
     chatgpt.ensureAccessToken = async () => 'token';
     const lebendig = await invoke(adminReq);
     assert.equal(lebendig.body.connected, true);
     assert.equal(lebendig.body.plan, 'pro');
+
+    assert.deepEqual(aboModelle('internal'), chatgpt.BRAIN_MODELS);
+    assert.equal(aboModelle('internal')[0], 'chatgpt/gpt-6.3-astra');
+    assert.deepEqual(aboModelle('participant'), []);
+    assert.deepEqual(aboModelle('guest'), []);
 
     // Fall 3: gar kein Token -> keine unnoetige Nachfrage nach draussen.
     let unerwartet = false;

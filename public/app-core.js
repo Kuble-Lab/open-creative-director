@@ -178,6 +178,8 @@ const FOLDERS_COLLAPSED_KEY = 'vcd-folders-collapsed';
 const PRESET_GROUPS_STORAGE_KEY = 'vcd-preset-groups';
 const BRAIN_STORAGE_KEY = 'vcd-brain';
 const BRAIN_LABELS = {
+  'openai/gpt-6.3-astra': { shortName: '6.3 Astra', hintKey: 'model.openrouter' },
+  'openai/gpt-6-astra': { shortName: '6 Astra', hintKey: 'model.openrouter' },
   'openai/gpt-6.1-sol': { shortName: '6.1 Sol', hintKey: 'model.openrouter' },
   'openai/gpt-5.6-sol': { shortName: '5.6 Sol', hintKey: 'model.openrouter' },
   'openai/gpt-5.6-sol-pro': { shortName: '5.6 Sol Pro', hintKey: 'model.openrouter' },
@@ -190,10 +192,11 @@ const BRAIN_LABELS = {
     hintKey: 'model.fable'
   },
   'moonshotai/kimi-k3': { shortName: 'Kimi K3', hintKey: 'model.kimi' },
-  'chatgpt/gpt-6.1-sol': { shortName: 'GPT 6.1 Sol (Abo)', hintKey: 'model.chatgptSubscription' },
-  'chatgpt/gpt-5.6-sol': { shortName: 'GPT 5.6 Sol (Abo)', hintKey: 'model.chatgptSubscription' },
-  'chatgpt/gpt-5.6-terra': { shortName: 'GPT 5.6 Terra (Abo)', hintKey: 'model.chatgptSubscription' },
-  'chatgpt/gpt-5.6-luna': { shortName: 'GPT 5.6 Luna (Abo)', hintKey: 'model.chatgptSubscription' }
+  'chatgpt/gpt-6.3-astra': { shortName: 'GPT 6.3 Astra', hintKey: 'model.chatgptSubscription' },
+  'chatgpt/gpt-6.1-sol': { shortName: 'GPT 6.1 Sol', hintKey: 'model.chatgptSubscription' },
+  'chatgpt/gpt-5.6-sol': { shortName: 'GPT 5.6 Sol', hintKey: 'model.chatgptSubscription' },
+  'chatgpt/gpt-5.6-terra': { shortName: 'GPT 5.6 Terra', hintKey: 'model.chatgptSubscription' },
+  'chatgpt/gpt-5.6-luna': { shortName: 'GPT 5.6 Luna', hintKey: 'model.chatgptSubscription' }
 };
 
 function loadCollapsedFolders() {

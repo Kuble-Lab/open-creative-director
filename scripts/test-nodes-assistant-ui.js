@@ -999,17 +999,28 @@ async function testLongConversation() {
 /* ---------- M: the language model of the next question ---------- */
 
 const CHAT_MODELS = ['openai/gpt-6.1-sol', 'anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'chatgpt/gpt-6.1-sol'];
-const CHAT_NAMES = { 'openai/gpt-6.1-sol': '6.1 Sol', 'anthropic/claude-opus-5.5': 'claude-opus-5.5', 'chatgpt/gpt-6.1-sol': 'GPT 6.1 Sol (Abo)' };
+const CHAT_NAMES = { 'openai/gpt-6.1-sol': '6.1 Sol', 'anthropic/claude-opus-5.5': 'claude-opus-5.5', 'chatgpt/gpt-6.1-sol': 'GPT 6.1 Sol' };
 const chatChoices = (models = CHAT_MODELS, defaultModel = 'openai/gpt-6.1-sol') => ({ models, defaultModel, labelOf: (model) => CHAT_NAMES[model] || model.split('/').pop() });
 
 function testModelPure() {
+  const labels = vm.runInNewContext(read('public/app-core.js').match(/const BRAIN_LABELS = [\s\S]*?\n};/)[0] + '\nBRAIN_LABELS');
+  for (const name of ['6.3 Astra', '6.1 Sol', '5.6 Sol', '5.6 Terra', '5.6 Luna']) {
+    const label = labels['chatgpt/gpt-' + name.toLowerCase().replace(' ', '-')];
+    assert.equal(label.shortName, 'GPT ' + name);
+    assert.equal(label.hintKey, 'model.chatgptSubscription');
+  }
+  for (const version of ['6.3', '6']) {
+    const label = labels['openai/gpt-' + version + '-astra'];
+    assert.equal(label.shortName, version + ' Astra');
+    assert.equal(label.hintKey, 'model.openrouter');
+  }
   // the options: the list of the chat as it is, each model once, named like the chat names it
   const choices = assistant.modelChoices(chatChoices([...CHAT_MODELS, 'openai/gpt-6.1-sol', '', 7, null]));
   assert.deepEqual(choices.options, [
     { value: 'openai/gpt-6.1-sol', label: '6.1 Sol' },
     { value: 'anthropic/claude-opus-5.5', label: 'claude-opus-5.5' },
     { value: 'anthropic/claude-sonnet-5.5', label: 'claude-sonnet-5.5' },
-    { value: 'chatgpt/gpt-6.1-sol', label: 'GPT 6.1 Sol (Abo)' }
+    { value: 'chatgpt/gpt-6.1-sol', label: 'GPT 6.1 Sol' }
   ]);
   assert.equal(choices.defaultModel, 'openai/gpt-6.1-sol');
   // a default that is not on the list: the first model; nothing at all: no options, no default
@@ -1049,7 +1060,7 @@ async function testModelChoice() {
   const h = harness('de', { choices: () => chatChoices(), store });
   assert.equal(h.view.modelRow().classes.has('hidden'), false, 'painted when the panel is built');
   h.panel.open();
-  assert.deepEqual(optionsOf(h), [['openai/gpt-6.1-sol', '6.1 Sol'], ['anthropic/claude-opus-5.5', 'claude-opus-5.5'], ['anthropic/claude-sonnet-5.5', 'claude-sonnet-5.5'], ['chatgpt/gpt-6.1-sol', 'GPT 6.1 Sol (Abo)']]);
+  assert.deepEqual(optionsOf(h), [['openai/gpt-6.1-sol', '6.1 Sol'], ['anthropic/claude-opus-5.5', 'claude-opus-5.5'], ['anthropic/claude-sonnet-5.5', 'claude-sonnet-5.5'], ['chatgpt/gpt-6.1-sol', 'GPT 6.1 Sol']]);
   assert.equal(h.view.modelSelect().value, 'openai/gpt-6.1-sol', 'the model of a new chat');
   assert.equal(h.view.modelSelect().disabled, false);
   assert.equal(h.view.modelSelect().getAttribute('aria-label'), h.T('nodes.assistant.modelLabel'));

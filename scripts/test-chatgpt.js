@@ -133,6 +133,7 @@ function testAdapterMapping() {
 }
 
 function testModelGating() {
+  assert.equal(BRAIN_MODELS[0], 'chatgpt/gpt-6.3-astra');
   const configured = ['openai/gpt-5.6-sol', ...BRAIN_MODELS];
   assert.deepEqual(availableBrainModels(configured, false), ['openai/gpt-5.6-sol']);
   assert.deepEqual(availableBrainModels(configured, true), configured);
@@ -193,7 +194,7 @@ async function testResponsesContract(directory) {
   const toolCalls = [];
   const usage = [];
   const result = await client.streamResponses({
-    model: 'chatgpt/gpt-5.6-sol',
+    model: 'chatgpt/gpt-6.3-astra',
     instructions: 'Sag OK.',
     input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sag OK' }] }],
     tools: [],
@@ -208,7 +209,7 @@ async function testResponsesContract(directory) {
   assert.equal(request.options.headers.originator, 'codex_cli_rs');
   assert.equal(request.options.headers.session_id, '11111111-1111-4111-8111-111111111111');
   assert.deepEqual(request.body, {
-    model: 'gpt-5.6-sol',
+    model: 'gpt-6.3-astra',
     instructions: 'Sag OK.',
     input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Sag OK' }] }],
     tools: [],
