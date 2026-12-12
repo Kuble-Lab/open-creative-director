@@ -10261,3 +10261,19 @@ button.nv-scene-preview:focus-visible {
   .nv-vcmp-transport > span { display: none; }
   .nv-vcmp-footer { height: 30vh; }
 }
+
+/* Video Composer sparse tracks and subtitle cues share the existing timeline scale. */
+.nv-vcmp-layer.is-subtitles .nv-vcmp-content { height: auto; }
+.nv-vcmp-subtitle-line { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.nv-vcmp-blocks { margin-block: 10px 16px; }
+.nv-vcmp-blocks summary { cursor: pointer; margin-bottom: 6px; }
+.nv-vcmp-blocks > .nv-btn { display: flex; width: 100%; margin-block: 4px; }
+.nv-vcmp-key-row { display: flex; align-items: center; gap: 6px; margin-block: 6px; }
+.nv-vcmp-key-row > label { flex: 1; min-width: 0; }
+.nv-vcmp-key-row select { width: 100%; }
+.nv-vcmp-key-row > .nv-btn { flex-shrink: 0; }
+.nv-vcmp-cue-row { margin-block: 12px; }
+.nv-vcmp-cue { position: absolute; bottom: 1px; height: 4px; background: #ffd285; pointer-events: none; }
+.nv-vcmp-key { position: absolute; z-index: 2; top: 50%; width: 10px; height: 10px; padding: 0; border: 1px solid #101827; background: #ffe4ad; transform: translate(-50%, -50%) rotate(45deg); cursor: ew-resize; touch-action: none; }
+.nv-vcmp-key.is-selected, .nv-vcmp-key:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.nv-vcmp-bar.is-subtitles { background: #57436b; border-color: #a48cbd; }

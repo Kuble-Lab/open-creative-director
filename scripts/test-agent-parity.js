@@ -26,6 +26,10 @@ async function main() {
     const schema = tool.inputSchema;
     for (const name of ['confirm', 'consent', 'rev', 'max_usd', 'wait_seconds', 'workflow_id']) assert.ok(!Object.hasOwn(schema.properties, name), `${tool.name}: server owns ${name}`);
   }
+  assert.equal(POLICY.get_video_composer.mode, 'read');
+  assert.match(EXCEPTIONS.edit_video_composer, /editor.*edit_workflow/);
+  assert.equal(chat.POLICY.get_video_composer, 'read');
+  assert.match(chat.EXCEPTIONS.edit_video_composer, /editor.*edit_workflow/);
   // The two effect adapters keep MCP's annotations intact: MCP really runs; the assistant only prepares.
   assert.equal(list.find((tool) => tool.name === 'run_workflow').annotations.openWorldHint, true);
   assert.equal(list.find((tool) => tool.name === 'edit_workflow').annotations.destructiveHint, true);

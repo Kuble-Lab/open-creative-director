@@ -90,4 +90,37 @@ assert.deepEqual(compile([{ type: 'image' }], { length: 1 }).skipped, [{ id: 'l1
 assert.throws(() => compile({}, { canvas: { width: 0, height: 1080 }, length: 1 }), /canvas/);
 assert.throws(() => compile({}, { t0: 179, length: 2 }), /chunk/);
 assert.throws(() => compile({}, { length: 0 }), /chunk/);
+// Exercise the actual embedded runtime at multiple forward/backward times, not a second animation implementation.
+const vm = require('node:vm');
+const motion = model.normalizeComposition([
+  { id: 'moving', type: 'shape', duration: 4, x: 1, y: 2, w: 30, h: 40,
+    keys: [{ at: 0, x: 10, w: 20, ease: 'linear' }, { at: 4, x: 50, w: 60 }], enter: { type: 'wipe-left', duration: 1 } },
+  { id: 'captions', type: 'subtitles', duration: 4, text_input: 0, color: '#ffffff', box_color: '#000000', box_opacity: .5 }
+]);
+const motionPage = compile(motion, { length: 4, texts: ['WEBVTT\n\n00:00.000 --> 00:01.000\n<i>Safe</i> &amp; sound\n\n00:02.000 --> 00:03.000\nNext'] }).html;
+assert.ok(motionPage.includes('Safe &amp; sound'));
+assert.ok(!motionPage.includes('<i>Safe</i>'));
+assert.match(motionPage, /clip-path:inset\(0 100% 0 0\)/);
+assert.match(motionPage, /left:192px;top:21.6px;width:384px;/);
+const motionData = JSON.parse(/window\.__VIDEO_COMPOSER_DATA=([^\n]+);<\/script>/.exec(motionPage)[1]);
+const elements = new Map(motionData.doc.layers.map(layer => ['vc-' + layer.id, { style: {}, firstElementChild: { firstElementChild: { textContent: '' } } }]));
+const sandbox = { Map, window: { __VIDEO_COMPOSER_DATA: motionData },
+  document: { getElementById: id => elements.get(id) }, gsap: { timeline: () => ({ to() {} }) } };
+sandbox.self = sandbox.window;
+vm.createContext(sandbox);
+for (const source of ['composer-model.js', 'video-composer-model.js']) vm.runInContext(require('node:fs').readFileSync(require.resolve('../public/nodes/' + source), 'utf8'), sandbox);
+vm.runInContext(require('node:fs').readFileSync(require.resolve('../lib/video-composer/runtime.browser.js'), 'utf8'), sandbox);
+for (const time of [0, .5, 2, 3, .5]) {
+  sandbox.window.__videoComposerApplyAt(time);
+  const state = model.frameState(motionData.doc, time).find(state => state.id === 'moving');
+  const expected = model.frameCss(state, motionData.canvas);
+  for (const field of Object.keys(expected)) assert.equal(elements.get('vc-moving').style[field], expected[field]);
+  const subtitle = elements.get('vc-captions');
+  assert.equal(subtitle.style.visibility, time < 1 || time >= 2 && time < 3 ? 'visible' : 'hidden');
+}
+sandbox.window.__videoComposerApplyAt(.5);
+assert.equal(elements.get('vc-moving').style.left, '288px');
+assert.equal(elements.get('vc-moving').style.width, '480px');
+assert.equal(elements.get('vc-moving').style.clipPath, 'inset(0 12.5% 0 0)');
+assert.equal(elements.get('vc-captions').firstElementChild.firstElementChild.textContent, 'Safe & sound');
 console.log('test-video-composer-compile.js: ok');

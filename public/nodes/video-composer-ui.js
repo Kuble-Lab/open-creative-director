@@ -13,6 +13,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const C = key => T(`nodes.composer.${key}`);
   const V = key => T(`nodes.vcomposer.${key}`);
+  const isText = layer => layer.type === 'text' || layer.type === 'subtitles';
   const PORTS = { video: 'videos', image: 'images', audio: 'audios' };
   let openEditor = null;
 
@@ -31,6 +32,7 @@
       background: model.hexColor(params.background) || '#000000', assets: Array.isArray(params.assets) ? clone(params.assets) : [] };
     const notice = () => OCD.ui.toast(T('nodes.lock.blocked'), { kind: 'warn' });
     const { manage, readOnly, protectedLayer, allowed } = kit.permissions({ getNode, getWorkflow, notice });
+    let selectedKey = null;
     let sources = readSources(), selected = null, time = 0, playing = false, closed = false;
     let clock = null, clockAt = 0, clockTime = 0, gesture = null, zoom = 1, fitMode = true, pxPerSecond = 60;
     const past = [], future = [], visuals = new Map(), media = new Map(), waveData = new Map();
@@ -38,7 +40,7 @@
     const size = () => model.canvasSize(doc);
     const duration = () => model.docDuration(doc, doc.duration);
     const byId = id => doc.layers.find(layer => layer.id === id);
-    const nameOf = layer => layer.name || (layer.type === 'video' || layer.type === 'audio' ? V(layer.type) : C(layer.type));
+    const nameOf = layer => layer.name || (['video', 'audio', 'subtitles'].includes(layer.type) ? V(layer.type) : C(layer.type));
     const ordered = () => [...doc.layers].reverse();
     const snapshot = () => clone(doc);
     const root = el('div', { class: 'nv-cmp nv-vcmp', role: 'dialog', 'aria-modal': 'true', 'aria-label': V('title'), tabindex: '-1' });
@@ -80,7 +82,8 @@
 
     function readSources() {
       const raw = getSources?.() || {};
-      return { ...Object.fromEntries(['videos', 'images', 'audios', 'texts'].map(key => [key, Array.isArray(raw[key]) ? raw[key] : []])), brand: raw.brand || null };
+      return { ...Object.fromEntries(['videos', 'images', 'audios', 'texts'].map(key => [key, Array.isArray(raw[key]) ? raw[key] : []])),
+        brand: raw.brand || null, parsedSubtitles: (Array.isArray(raw.texts) ? raw.texts : []).map(entry => model.parseSubtitles(entry.text)) };
     }
     function source(layer) {
       const entry = layer.asset !== null && layer.asset !== undefined ? doc.assets[layer.asset] : sources[PORTS[layer.type]]?.[layer.input]?.value;
@@ -105,7 +108,13 @@
     }
     function update(id, patch) {
       if (!byId(id) || protectedLayer(byId(id))) return notice();
-      change(() => Object.assign(byId(id), patch));
+      change(() => {
+        const layer = byId(id), animated = layer.keys?.length && Object.keys(patch).some(key => model.KEY_FIELDS.includes(key));
+        if (animated) {
+          const keyPatch = Object.fromEntries(Object.entries(patch).filter(([key]) => model.KEY_FIELDS.includes(key)));
+          Object.assign(layer, model.setKey(layer, time - layer.start, keyPatch), Object.fromEntries(Object.entries(patch).filter(([key]) => !model.KEY_FIELDS.includes(key))));
+        } else Object.assign(layer, patch);
+      });
     }
     function history(direction) {
       const from = direction < 0 ? past : future, to = direction < 0 ? future : past;
@@ -124,12 +133,17 @@
       const color = model.brandColors(sources.brand)[0]?.hex;
       change(() => {
         const layer = model.newLayer(type, doc.layers, { start: time, duration: Math.min(5, 180 - time),
+          ...(type === 'subtitles' ? { x: 8, y: 80, w: 84, h: 12, size: 5, color: '#ffffff', font: brandFont || model.DEFAULT_FONT } : {}),
           ...(type === 'text' ? { text: C('text'), font: brandFont || model.DEFAULT_FONT, color: color || '#ffffff' } : {}),
           ...(type === 'shape' ? { fill: color || '#4f8cff' } : {}), ...patch });
         doc.layers.push(layer); selected = layer.id;
       });
     }
     function remove() {
+      if (selectedKey && selectedKey.id === selected) {
+        const layer = byId(selectedKey.id); if (!layer || protectedLayer(layer)) return;
+        const at = selectedKey.at; selectedKey = null; update(layer.id, tl.deleteKey(layer, at)); return;
+      }
       if (!selected || protectedLayer(byId(selected))) return;
       change(() => { doc.layers = doc.layers.filter(layer => layer.id !== selected); selected = null; });
     }
@@ -159,7 +173,7 @@
       const box = el('div', { class: `nv-cmp-layer nv-vcmp-layer is-${layer.type}`, dataset: { id: layer.id } });
       box.addEventListener('pointerdown', event => {
         if (event.button !== 0) return;
-        selected = layer.id; pause(); root.focus({ preventScroll: true }); paintLayers(); paintProps(); paintFrame();
+        selected = layer.id; selectedKey = null; pause(); root.focus({ preventScroll: true }); paintLayers(); paintProps(); paintFrame();
         startStageDrag(event, layer.id, 'move');
       });
       stage.append(box); visuals.set(layer.id, box);
@@ -191,16 +205,24 @@
         content.style.borderRadius = layer.shape === 'ellipse' ? '50%' : `${layer.radius / 100 * Math.min(rect.w, rect.h)}px`;
       } else {
         const px = model.fontPx(layer, size());
-        content.textContent = model.layerText(layer, sources.texts.map(entry => entry.text));
+        if (layer.type === 'subtitles') {
+          let line = content.firstElementChild;
+          if (!line) { line = el('span', { class: 'nv-vcmp-subtitle-line' }, el('span')); content.replaceChildren(line); }
+          line.style.backgroundColor = model.subtitleBackground(layer);
+          Object.assign(line.firstElementChild.style, { color: layer.gradient ? 'transparent' : layer.color,
+            backgroundImage: layer.gradient ? model.gradientCss(layer.gradient) : '', backgroundClip: 'text', WebkitBackgroundClip: 'text' });
+        } else content.textContent = model.layerText(layer, sources.texts.map(entry => entry.text));
         Object.assign(content.style, { fontFamily: `"${kit.cssFamily(layer.font)}", "${kit.cssFamily(model.DEFAULT_FONT)}", sans-serif`,
           fontWeight: String(layer.weight), fontSize: `${px}px`, lineHeight: String(layer.line_height), letterSpacing: `${layer.letter_spacing}em`,
-          textAlign: layer.align, color: layer.gradient ? 'transparent' : layer.color, backgroundImage: layer.gradient ? model.gradientCss(layer.gradient) : '',
+          textAlign: layer.align, color: layer.type !== 'subtitles' && layer.gradient ? 'transparent' : layer.color, backgroundImage: layer.type !== 'subtitles' && layer.gradient ? model.gradientCss(layer.gradient) : '',
           fontVariationSettings: `"opsz" ${Math.round(px)}`, fontFeatureSettings: layer.letter_spacing ? '"liga" 0, "clig" 0, "dlig" 0, "calt" 0' : '',
           textShadow: layer.shadow && !layer.gradient ? `0 ${0.04 * px}px ${0.12 * px}px rgba(0,0,0,.45)` : '',
           filter: layer.shadow && layer.gradient ? `drop-shadow(0 ${0.04 * px}px ${0.06 * px}px rgba(0,0,0,.45))` : '' });
-        content.classList.toggle('is-gradient', Boolean(layer.gradient));
+        if (layer.type === 'subtitles') Object.assign(content.style, { fontVariationSettings: 'normal', fontFeatureSettings: 'normal',
+          textShadow: layer.shadow ? '0 2px 8px #00000080' : '', filter: '' });
+        content.classList.toggle('is-gradient', layer.type !== 'subtitles' && Boolean(layer.gradient));
         // Text height follows the actual font/wrapping, as on the image stage and render page.
-        box.style.height = 'auto';
+        if (!layer.keys?.length) box.style.height = 'auto';
       }
       box.classList.toggle('is-selected', selected === layer.id);
       box.querySelectorAll('.nv-vcmp-handle, .nv-vcmp-rotate').forEach(handle => handle.remove());
@@ -237,13 +259,17 @@
     }
     function durationOf(layer) { const value = media.get(layer.id)?.duration; return Number.isFinite(value) ? value : source(layer)?.duration; }
     function paintFrame() {
-      const states = new Map(model.frameState(doc, time, { durationOf }).map(state => [state.id, state]));
+      const states = new Map(model.frameState(doc, time, { durationOf, texts: sources.texts.map(entry => entry.text), parsedSubtitles: sources.parsedSubtitles }).map(state => [state.id, state]));
       const canvas = size();
       for (const [id, node] of visuals) {
         const state = states.get(id); node.style.display = state ? '' : 'none';
         if (!state) continue;
-        node.style.opacity = String(state.opacity);
-        node.style.transform = `translate(${state.dx / 100 * canvas.width}px,${state.dy / 100 * canvas.height}px) rotate(${state.rotation}deg) scale(${state.scale})`;
+        const layer = byId(id);
+        Object.assign(node.style, model.frameCss(state, canvas));
+        if (isText(layer) && !layer.keys?.length) node.style.height = 'auto';
+        const content = node.querySelector('.nv-vcmp-content');
+        if (layer.type === 'subtitles') content.firstElementChild.firstElementChild.textContent = state.text;
+        if (['image', 'video', 'shape'].includes(layer.type)) content.style.borderRadius = layer.type === 'shape' && layer.shape === 'ellipse' ? '50%' : `${Math.min(state.w * canvas.width, state.h * canvas.height) / 100 * layer.radius / 100}px`;
       }
       syncMedia(states);
       head.style.left = `${time * pxPerSecond}px`;
@@ -325,7 +351,7 @@
       paintFrame();
       if (time >= duration()) pause(); else clock = requestAnimationFrame(tick);
     }
-    function seek(value) { pause(); time = model.frame(model.clamp(value, 0, duration())); paintFrame(); }
+    function seek(value) { pause(); time = model.frame(model.clamp(value, 0, duration())); paintFrame(); paintProps(); }
 
     /* Pointer capture lives on the overlay, not on disposable bars or handles. Cancel restores the entire gesture. */
     function beginGesture(event, updateGesture, mutates = true) {
@@ -366,9 +392,11 @@
     function startStageDrag(event, id, mode, hx = 0, hy = 0) {
       const layer = byId(id); if (!layer || protectedLayer(layer) || event.button !== 0) return;
       root.focus({ preventScroll: true });
-      const start = stagePoint(event), origin = model.boxPx(layer, size(), layer.type === 'text' ? visuals.get(id).offsetHeight : undefined);
-      const original = clone(layer);
-      const centre = { x: origin.x + origin.w / 2, y: origin.y + origin.h / 2 };
+      const values = model.keyValues(layer, time - layer.start);
+      const original = { ...clone(layer), ...values };
+      const start = stagePoint(event), origin = model.boxPx(original, size(), isText(layer) && !layer.keys?.length ? visuals.get(id).offsetHeight : undefined);
+      const animated = model.frameState({ layers: [layer] }, time)[0];
+      const centre = { x: origin.x + origin.w / 2 + (animated?.dx || 0) / 100 * size().width, y: origin.y + origin.h / 2 + (animated?.dy || 0) / 100 * size().height };
       const angle = Math.atan2(start.y - centre.y, start.x - centre.x);
       const targets = model.snapTargets(size(), doc.layers.filter(other => other.id !== id && !other.hidden && other.type !== 'audio').map(other => model.bounds(model.boxPx(other, size()), other.rotation)));
       beginGesture(event, move => {
@@ -377,20 +405,24 @@
         let box = { ...origin }, lines = [];
         if (mode === 'rotate') {
           const value = kit.rotateValue(original.rotation, Math.atan2(point.y - centre.y, point.x - centre.x) - angle, move.shiftKey);
-          current.rotation = model.normalizeLayer({ ...current, rotation: value }).rotation;
+          applyStagePatch(current, { rotation: value });
         } else {
           if (mode === 'move') {
             const moved = kit.moveBox(origin, original.rotation, dx, dy, targets, 6 / zoom, move);
             box = moved.box; lines = moved.guides;
           } else {
-            const resized = kit.resizeBox({ origin, layer: original, start, point, event: move, hx, hy, targets, threshold: 6 / zoom });
+            const resized = kit.resizeBox({ origin, layer: isText(layer) ? { ...original, type: layer.keys?.length ? 'shape' : 'text' } : original, start, point, event: move, hx, hy, targets, threshold: 6 / zoom });
             box = resized.box; lines = resized.guides;
-            if (current.type === 'text') current.size = resized.size;
+            if (isText(current) && !current.keys?.length) current.size = resized.size;
           }
-          Object.assign(current, model.fromPx(box, size()));
+          applyStagePatch(current, model.fromPx(box, size()));
         }
         drawLayer(current); showGuides(lines);
       });
+    }
+
+    function applyStagePatch(layer, patch) {
+      Object.assign(layer, layer.keys?.length ? model.setKey(layer, time - layer.start, patch) : model.normalizeLayer({ ...layer, ...patch }));
     }
 
     /* A row per layer, ordered exactly like the layer list. Timeline dimensions are frozen for a gesture so auto duration
@@ -409,6 +441,28 @@
         placeBar(bar, layer);
         const label = el('span', { class: 'nv-vcmp-bar-name', text: nameOf(layer) });
         bar.append(label);
+        for (const cue of layer.type === 'subtitles' ? model.subtitleCues(layer, sources.texts.map(entry => entry.text), sources.parsedSubtitles) : []) {
+          const segment = el('span', { class: 'nv-vcmp-cue', title: cue.text, 'aria-hidden': 'true' });
+          Object.assign(segment.style, { left: `${cue.start / layer.duration * 100}%`, width: `${Math.max(0, Math.min(layer.duration, cue.end) - cue.start) / layer.duration * 100}%` });
+          if (cue.start < layer.duration) bar.append(segment);
+        }
+        for (const key of layer.keys || []) {
+          const marker = el('button', { type: 'button', class: `nv-vcmp-key${selectedKey?.id === layer.id && selectedKey.at === key.at ? ' is-selected' : ''}`,
+            'aria-label': `${V('keyframe')} ${tl.timecode(key.at)}`, title: tl.timecode(key.at), dataset: { at: String(key.at) } });
+          marker.style.left = `${key.at / layer.duration * 100}%`;
+          marker.addEventListener('pointerdown', event => startKeyDrag(event, layer.id, key.at, marker));
+          marker.addEventListener('focus', () => { selected = layer.id; selectedKey = { id: layer.id, at: key.at }; });
+          marker.addEventListener('keydown', event => {
+            if (['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); selected = layer.id; selectedKey = { id: layer.id, at: key.at }; remove(); }
+            else if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+              event.preventDefault(); event.stopPropagation();
+              const delta = (event.key === 'ArrowRight' ? 1 : -1) / model.FPS;
+              selectedKey = { id: layer.id, at: model.frame(model.clamp(key.at + delta, 0, layer.duration)) };
+              update(layer.id, tl.moveKey(byId(layer.id), key.at, delta));
+            }
+          });
+          bar.append(marker);
+        }
         for (const edge of ['left', 'right']) {
           const handle = el('button', { type: 'button', class: `nv-vcmp-trim is-${edge}`, 'aria-label': V(edge === 'left' ? 'trimStart' : 'trimEnd') });
           handle.disabled = protectedLayer(layer);
@@ -417,7 +471,7 @@
         bar.addEventListener('pointerdown', event => startTimeDrag(event, layer.id, 'move'));
         bar.addEventListener('focus', () => {
           if (selected === layer.id) return;
-          selected = layer.id; paintLayers(); paintProps(); paintStage();
+          selected = layer.id; selectedKey = null; paintLayers(); paintProps(); paintStage();
           timeline.querySelectorAll('.nv-vcmp-bar').forEach(node => node.classList.toggle('is-selected', node.dataset.id === selected));
         });
         bar.addEventListener('keydown', event => {
@@ -430,6 +484,21 @@
         if (layer.type === 'audio') paintWave(bar, layer);
       }
       timeline.append(head); paintFrame();
+    }
+    function startKeyDrag(event, id, at, marker) {
+      if (event.button !== 0) return;
+      event.stopPropagation(); selected = id; selectedKey = { id, at };
+      root.focus({ preventScroll: true }); seek(byId(id).start + at); paintLayers(); paintStage();
+      const original = clone(byId(id)), x = event.clientX, scroll = scroller.scrollLeft;
+      if (protectedLayer(original)) return;
+      beginGesture(event, move => {
+        if (protectedLayer(byId(id))) return;
+        const delta = (move.clientX - x + scroller.scrollLeft - scroll) / pxPerSecond;
+        const next = model.frame(model.clamp(at + delta, 0, original.duration));
+        Object.assign(byId(id), tl.moveKey(original, at, delta)); selectedKey = { id, at: next };
+        marker.style.left = `${next / original.duration * 100}%`; marker.dataset.at = String(next);
+        time = model.frame(original.start + next);
+      });
     }
     function placeBar(bar, layer) {
       bar.style.left = `${layer.start * pxPerSecond}px`; bar.style.width = `${Math.max(1, layer.duration * pxPerSecond)}px`;
@@ -458,7 +527,7 @@
       if (event.button !== 0) return;
       // Stop at a trim handle even when it is protected; never reinterpret it as a bar move.
       event.stopPropagation();
-      selected = id; pause(); root.focus({ preventScroll: true }); paintLayers(); paintProps(); paintStage();
+      selected = id; selectedKey = null; pause(); root.focus({ preventScroll: true }); paintLayers(); paintProps(); paintStage();
       timeline.querySelectorAll('.nv-vcmp-bar').forEach(bar => bar.classList.toggle('is-selected', bar.dataset.id === id));
       const layer = byId(id); if (protectedLayer(layer)) return;
       const original = clone(layer), pointerX = event.clientX, scrollX = scroller.scrollLeft;
@@ -483,11 +552,13 @@
     });
 
     /* Inputs and properties use the image stage's field factories, including branding swatches and font catalogue. */
-    function select(id) { selected = id; paintLayers(); paintProps(); paintStage(); paintTimeline(); }
+    function select(id) { selected = id; selectedKey = null; paintLayers(); paintProps(); paintStage(); paintTimeline(); }
     function paintLayers() {
       left.replaceChildren(el('h3', { text: C('layers') }));
-      const addBar = el('div', { class: 'nv-cmp-add nv-vcmp-add' }, button(C('addText'), () => add('text'), 'text'), button(C('addShape'), () => add('shape'), 'shape'));
-      left.append(addBar);
+      const addBar = el('div', { class: 'nv-cmp-add nv-vcmp-add' }, button(C('addText'), () => add('text'), 'text'), button(C('addShape'), () => add('shape'), 'shape'), button(V('subtitles'), () => add('subtitles')));
+      const blocks = el('details', { class: 'nv-vcmp-blocks' }, el('summary', { text: V('blocks') }));
+      for (const name of model.BLOCKS) blocks.append(button(V(`block.${name}`), () => addBlock(name)));
+      left.append(addBar, blocks);
       for (const type of ['video', 'image', 'audio']) {
         const entries = sources[PORTS[type]];
         if (!entries.length) continue;
@@ -525,7 +596,8 @@
     const options = values => values.map(value => ({ value, label: String(value) }));
     const grid = (...children) => el('div', { class: 'nv-cmp-grid' }, ...children);
     function numeric(layer, key, labelText, constraints = {}) {
-      return numberField(labelText, layer[key], value => update(layer.id, { [key]: value }), { digits: 2, ...constraints });
+      const value = layer.keys?.length && model.KEY_FIELDS.includes(key) ? model.keyValues(layer, time - layer.start)[key] : layer[key];
+      return numberField(labelText, value, value => update(layer.id, { [key]: value }), { digits: 2, ...constraints });
     }
     function timeField(layer, key, labelText) { return numeric(layer, key, labelText, { min: key === 'duration' ? 1 / model.FPS : 0, max: 180, step: 1 / model.FPS, digits: 3, suffix: 's' }); }
     function textField(labelText, value, onChange, multiline = false) {
@@ -548,8 +620,9 @@
           numberField(V('duration'), layer[key].duration, value => update(layer.id, { [key]: { ...layer[key], duration: model.frame(value) } }), { min: 0, max: layer.duration / 2, step: 1 / model.FPS, digits: 3, suffix: 's' })));
       }
       if (layer.type !== 'audio') {
-        props.append(section(C('position'), grid(...['x','y','w','h'].map(key => numeric(layer, key, key.toUpperCase(), { step: 0.1, suffix: '%' })), numeric(layer, 'rotation', C('rotation')), numeric(layer, 'opacity', C('opacity'), { min: 0, max: 1, step: 0.05 }))));
+        props.append(section(C('position'), grid(...['x','y','w','h'].map(key => numeric(layer, key, key.toUpperCase(), { step: 0.1, suffix: '%' })), numeric(layer, 'rotation', C('rotation')), numeric(layer, 'scale', V('scale'), { min: 0.05, max: 10, step: 0.05 }), numeric(layer, 'opacity', C('opacity'), { min: 0, max: 1, step: 0.05 }))));
       }
+      if (layer.type !== 'audio') paintKeys(layer);
       if (PORTS[layer.type]) {
         const entries = sources[PORTS[layer.type]], choices = entries.map((entry, index) => ({ value: `input:${index}`, label: `${index + 1} · ${entry.label || V('source')}` }));
         doc.assets.forEach((asset, index) => { if (asset?.type === layer.type) choices.push({ value: `asset:${index}`, label: T('nodes.composer.storedFile', { n: index + 1 }) }); });
@@ -560,6 +633,7 @@
         })));
       }
       if (layer.type === 'image' || layer.type === 'video') {
+        props.append(button(V('crossfade'), () => change(() => { doc.layers = model.crossfadeWithPrevious(doc.layers, layer.id, 0.5); })));
         props.append(section(C('look'), selectField(C('fit'), model.FITS.map(value => ({ value, label: C(`fit.${value}`) })), layer.fit, value => update(layer.id, { fit: value })), numeric(layer, 'radius', C('radius'), { min: 0, max: 50 }),
           ...(layer.type === 'image' ? [toggleField(C('flipH'), layer.flip_x, value => update(layer.id, { flip_x: value })), toggleField(C('flipV'), layer.flip_y, value => update(layer.id, { flip_y: value }))] : [])));
       }
@@ -568,10 +642,10 @@
           toggleField(V('muted'), layer.muted, value => update(layer.id, { muted: value })), toggleField(V('loop'), layer.loop, value => update(layer.id, { loop: value })),
           ...(layer.type === 'audio' ? [timeField(layer, 'fade_in', V('fadeIn')), timeField(layer, 'fade_out', V('fadeOut'))] : [])));
       }
-      if (layer.type === 'text') {
+      if (isText(layer)) {
         const fonts = [...new Set([...model.brandFonts(sources.brand).map(font => font.family), ...model.FONTS.map(font => font.family), layer.font])];
-        props.append(section(C('text'), selectField(C('textSource'), [{ value: '', label: C('ownText') }, ...sources.texts.map((entry, index) => ({ value: String(index), label: entry.label || `${index + 1}` }))], layer.text_input === null ? '' : String(layer.text_input), value => update(layer.id, { text_input: value === '' ? null : Number(value) })),
-          ...(layer.text_input === null ? [textField(C('text'), layer.text, value => update(layer.id, { text: value }), true)] : []),
+        props.append(section(C('text'), selectField(C('textSource'), [{ value: '', label: layer.type === 'subtitles' ? V('ownCues') : C('ownText') }, ...sources.texts.map((entry, index) => ({ value: String(index), label: entry.label || `${index + 1}` }))], layer.text_input === null ? '' : String(layer.text_input), value => update(layer.id, { text_input: value === '' ? null : Number(value) })),
+          ...(layer.text_input === null && layer.type === 'text' ? [textField(C('text'), layer.text, value => update(layer.id, { text: value }), true)] : []),
           selectField(C('font'), options(fonts), layer.font, value => update(layer.id, { font: value })),
           numeric(layer, 'weight', C('weight'), { min: 100, max: 1000, step: 100 }),
           numeric(layer, 'size', C('size'), { min: 0.2, max: 100, step: 0.1, suffix: '%' }),
@@ -580,6 +654,7 @@
           selectField(C('alignText'), model.ALIGNS.map(value => ({ value, label: C(`textAlign.${value}`) })), layer.align, value => update(layer.id, { align: value })),
           toggleField(C('uppercase'), layer.uppercase, value => update(layer.id, { uppercase: value })), toggleField(C('shadow'), layer.shadow, value => update(layer.id, { shadow: value }))));
         paintFill(layer, 'color');
+        if (layer.type === 'subtitles') paintSubtitles(layer);
       }
       if (layer.type === 'shape') {
         props.append(section(C('shape'), segmented(model.SHAPES.map(value => ({ value, label: C(value === 'rect' ? 'rect' : 'ellipse') })), layer.shape, value => update(layer.id, { shape: value })), numeric(layer, 'radius', C('radius'), { min: 0, max: 50 })));
@@ -588,8 +663,68 @@
       props.append(button(C('duplicate'), () => {
         if (protectedLayer(byId(layer.id))) return notice();
         add(layer.type, { ...clone(byId(layer.id)), x: (layer.x || 0) + 2, y: (layer.y || 0) + 2 });
-      }, 'copy'), button(C('delete'), remove, 'trash'));
+      }, 'copy'), button(C('delete'), () => { selectedKey = null; remove(); }, 'trash'));
       if (protectedLayer(layer)) OCD.ui.readOnlyControls(props, { observe: false });
+    }
+    function addBlock(name) {
+      const whole = name === 'progress-bar';
+      try {
+        const layers = model.blockLayers(name, { start: whole ? 0 : time,
+          duration: whole ? duration() : Math.min(name === 'end-card' ? 3 : 4, 180 - time),
+          canvas: size(), brand: sources.brand, layers: doc.layers,
+          labels: Object.fromEntries(['name', 'role', 'title', 'subtitle', 'cta', 'button'].map(key => [key, V(`label.${key}`)])) });
+        change(() => { doc.layers.push(...layers); selected = layers[layers.length - 1]?.id || selected; selectedKey = null; });
+      } catch (error) {
+        if (error.code !== 'VIDEO_COMPOSER_LIMIT') throw error;
+        OCD.ui.toast(V('limit'), { kind: 'warn' });
+      }
+    }
+    function paintKeys(layer) {
+      const keys = section(V('keys'), button(V('setKey'), () => {
+        if (layer.keys.length >= model.LIMITS.keys && !layer.keys.some(key => key.at === model.frame(model.clamp(time - layer.start, 0, layer.duration)))) return OCD.ui.toast(V('keyLimit'), { kind: 'warn' });
+        update(layer.id, { keys: model.setKey(layer, time - layer.start, model.keyValues(layer, time - layer.start)).keys });
+      }));
+      for (const key of layer.keys) {
+        const pick = button(tl.timecode(key.at), () => { selectedKey = { id: layer.id, at: key.at }; seek(layer.start + key.at); paintTimeline(); });
+        keys.append(el('div', { class: 'nv-vcmp-key-row' }, pick,
+          selectField(V('ease'), model.EASES.map(value => ({ value, label: V(`ease.${value}`) })), key.ease,
+            ease => update(layer.id, { keys: layer.keys.map(entry => entry.at === key.at ? { ...entry, ease } : entry) })),
+          button(V('removeKey'), () => update(layer.id, tl.deleteKey(layer, key.at)), 'trash')));
+      }
+      props.append(keys);
+    }
+    function paintSubtitles(layer) {
+      const own = layer.text_input === null;
+      const lines = section(V('subtitles'),
+        toggleField(V('box'), layer.box_color !== null, value => update(layer.id, { box_color: value ? '#000000' : null })),
+        ...(layer.box_color ? [colorField(V('boxColor'), layer.box_color, value => update(layer.id, { box_color: value.slice(0, 7) }))] : []),
+        numeric(layer, 'box_opacity', V('boxOpacity'), { min: 0, max: 1, step: 0.05 }));
+      const file = el('input', { type: 'file', accept: '.srt,.vtt,text/vtt,text/plain', hidden: true, 'aria-label': V('importSubtitles') });
+      file.addEventListener('change', () => {
+        if (!file.files?.[0]) return;
+        const reader = new FileReader();
+        reader.onload = () => { if (!closed && byId(layer.id)) update(layer.id, { cues: model.parseSubtitles(String(reader.result)), text_input: null }); };
+        reader.onerror = () => OCD.ui.toast(V('subtitleReadError'), { kind: 'warn' });
+        reader.readAsText(file.files[0]);
+      });
+      lines.append(file, button(V('importSubtitles'), () => file.click()));
+      if (own) {
+        const addCue = at => {
+          if (layer.cues.length >= model.LIMITS.cues) return OCD.ui.toast(V('cueLimit'), { kind: 'warn' });
+          const start = model.frame(model.clamp(at, 0, layer.duration - 1 / model.FPS));
+          update(layer.id, { cues: [...layer.cues, { start, end: Math.min(layer.duration, model.frame(start + 2)), text: V('newCue') }] });
+        };
+        lines.append(button(V('cueHere'), () => addCue(time - layer.start)), button(V('addCue'), () => addCue(layer.cues[layer.cues.length - 1]?.end || 0)));
+        layer.cues.forEach((cue, index) => {
+          const patch = value => update(layer.id, { cues: layer.cues.map((entry, n) => n === index ? { ...entry, ...value } : entry) });
+          lines.append(el('div', { class: 'nv-vcmp-cue-row' }, grid(
+            numberField(V('start'), cue.start, start => patch({ start }), { min: 0, max: layer.duration, step: 1 / model.FPS, digits: 3 }),
+            numberField(V('end'), cue.end, end => patch({ end }), { min: 0, max: layer.duration, step: 1 / model.FPS, digits: 3 })),
+            textField(V('cueText'), cue.text, text => patch({ text }), true),
+            button(V('removeCue'), () => update(layer.id, { cues: layer.cues.filter((_, n) => n !== index) }), 'trash')));
+        });
+      }
+      props.append(lines);
     }
     function paintFill(layer, key) {
       const gradient = layer.gradient;

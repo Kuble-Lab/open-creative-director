@@ -63,4 +63,8 @@ assert.equal(collectTracks(doc, { sources, durationOf: (layer) => layer.id === '
 const integrated = audioMixArgs({ ...base, tracks: plan });
 assert.match(graph(integrated), /adelay=100:all=1/);
 assert.match(graph(integrated), /adelay=3000:all=1/);
+for (const type of ['wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'iris', 'blur']) {
+  const plan = collectTracks([{ type: 'video', enter: { type, duration: 1 }, exit: { type, duration: 1 } }], { sources: { 'input:videos:0': 'v.mp4' } });
+  assert.equal(plan[0].fadeIn, 0); assert.equal(plan[0].fadeOut, 0);
+}
 console.log('test-video-composer-audio.js: ok');

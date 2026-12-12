@@ -1,0 +1,509 @@
+{
+  "id": "social-video-composer",
+  "format": "ocd.workflow",
+  "version": 1,
+  "name": "Social video with Composer",
+  "description": "Three four-second clips overlap by half a second in a portrait film with a title, lower third, music and a closing card. No provider costs; ffmpeg and a configured render node are required.",
+  "requires": [
+    "ffmpeg",
+    "rendernode"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "input.video",
+        "typeVersion": 1,
+        "title": "Clip 1",
+        "params": {
+          "asset": null
+        },
+        "x": 80,
+        "y": 60
+      },
+      {
+        "id": "n2",
+        "type": "input.video",
+        "typeVersion": 1,
+        "title": "Clip 2",
+        "params": {
+          "asset": null
+        },
+        "x": 80,
+        "y": 280
+      },
+      {
+        "id": "n3",
+        "type": "input.video",
+        "typeVersion": 1,
+        "title": "Clip 3",
+        "params": {
+          "asset": null
+        },
+        "x": 80,
+        "y": 500
+      },
+      {
+        "id": "n4",
+        "type": "input.audio",
+        "typeVersion": 1,
+        "title": "Music",
+        "params": {
+          "asset": null
+        },
+        "x": 80,
+        "y": 720
+      },
+      {
+        "id": "n5",
+        "type": "input.text",
+        "typeVersion": 1,
+        "title": "Title",
+        "params": {
+          "text": "Your next story"
+        },
+        "x": 80,
+        "y": 940
+      },
+      {
+        "id": "n6",
+        "type": "input.text",
+        "typeVersion": 1,
+        "title": "Lower third",
+        "params": {
+          "text": "Discover more"
+        },
+        "x": 80,
+        "y": 1160
+      },
+      {
+        "id": "n7",
+        "type": "input.text",
+        "typeVersion": 1,
+        "title": "End card text",
+        "params": {
+          "text": "Watch now"
+        },
+        "x": 80,
+        "y": 1380
+      },
+      {
+        "id": "n8",
+        "type": "input.text",
+        "typeVersion": 1,
+        "title": "Brand profile (optional)",
+        "params": {
+          "text": ""
+        },
+        "x": 80,
+        "y": 1600
+      },
+      {
+        "id": "n9",
+        "type": "video.composer",
+        "typeVersion": 1,
+        "title": "Video Composer",
+        "params": {
+          "layers": {
+            "layers": [
+              {
+                "id": "clip1",
+                "type": "video",
+                "input": 0,
+                "start": 0,
+                "duration": 4,
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 100,
+                "fit": "cover",
+                "volume": 0.3,
+                "enter": {
+                  "type": "fade",
+                  "duration": 0
+                },
+                "exit": {
+                  "type": "none",
+                  "duration": 0
+                }
+              },
+              {
+                "id": "clip2",
+                "type": "video",
+                "input": 1,
+                "start": 3.5,
+                "duration": 4,
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 100,
+                "fit": "cover",
+                "volume": 0.3,
+                "enter": {
+                  "type": "fade",
+                  "duration": 0.5
+                },
+                "exit": {
+                  "type": "none",
+                  "duration": 0
+                }
+              },
+              {
+                "id": "clip3",
+                "type": "video",
+                "input": 2,
+                "start": 7,
+                "duration": 4,
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 100,
+                "fit": "cover",
+                "volume": 0.3,
+                "enter": {
+                  "type": "fade",
+                  "duration": 0.5
+                },
+                "exit": {
+                  "type": "none",
+                  "duration": 0
+                }
+              },
+              {
+                "id": "music",
+                "type": "audio",
+                "input": 0,
+                "start": 0,
+                "duration": 13.5,
+                "volume": 1,
+                "fade_out": 1.5
+              },
+              {
+                "id": "title",
+                "type": "text",
+                "text_input": 0,
+                "start": 0,
+                "duration": 3,
+                "x": 8,
+                "y": 8,
+                "w": 84,
+                "h": 18,
+                "size": 8,
+                "weight": 700,
+                "color": "#ffffff",
+                "align": "center",
+                "enter": {
+                  "type": "slide-up",
+                  "duration": 0.5
+                }
+              },
+              {
+                "id": "bar",
+                "type": "shape",
+                "shape": "rect",
+                "fill": "#14284dcc",
+                "start": 3,
+                "duration": 8,
+                "x": 5,
+                "y": 76,
+                "w": 90,
+                "h": 12,
+                "radius": 2
+              },
+              {
+                "id": "bartext",
+                "type": "text",
+                "text_input": 1,
+                "start": 3,
+                "duration": 8,
+                "x": 9,
+                "y": 78,
+                "w": 82,
+                "h": 8,
+                "size": 5,
+                "color": "#ffffff",
+                "align": "left"
+              },
+              {
+                "id": "endbg",
+                "type": "shape",
+                "shape": "rect",
+                "fill": "#14284d",
+                "start": 11,
+                "duration": 2.5,
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 100
+              },
+              {
+                "id": "endtext",
+                "type": "text",
+                "text_input": 2,
+                "start": 11,
+                "duration": 2.5,
+                "x": 8,
+                "y": 42,
+                "w": 84,
+                "h": 16,
+                "size": 9,
+                "weight": 700,
+                "color": "#ffffff",
+                "align": "center"
+              }
+            ]
+          },
+          "format": "9:16",
+          "duration": "auto",
+          "background": "#000000",
+          "quality": "standard"
+        },
+        "x": 600,
+        "y": 400
+      },
+      {
+        "id": "n10",
+        "type": "output.result",
+        "typeVersion": 1,
+        "title": "Social video",
+        "params": {
+          "label": "Social video"
+        },
+        "x": 1100,
+        "y": 400
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "from": {
+          "node": "n1",
+          "port": "video"
+        },
+        "to": {
+          "node": "n9",
+          "port": "videos"
+        }
+      },
+      {
+        "id": "e2",
+        "from": {
+          "node": "n2",
+          "port": "video"
+        },
+        "to": {
+          "node": "n9",
+          "port": "videos"
+        }
+      },
+      {
+        "id": "e3",
+        "from": {
+          "node": "n3",
+          "port": "video"
+        },
+        "to": {
+          "node": "n9",
+          "port": "videos"
+        }
+      },
+      {
+        "id": "e4",
+        "from": {
+          "node": "n4",
+          "port": "audio"
+        },
+        "to": {
+          "node": "n9",
+          "port": "audios"
+        }
+      },
+      {
+        "id": "e5",
+        "from": {
+          "node": "n5",
+          "port": "text"
+        },
+        "to": {
+          "node": "n9",
+          "port": "texts"
+        }
+      },
+      {
+        "id": "e6",
+        "from": {
+          "node": "n6",
+          "port": "text"
+        },
+        "to": {
+          "node": "n9",
+          "port": "texts"
+        }
+      },
+      {
+        "id": "e7",
+        "from": {
+          "node": "n7",
+          "port": "text"
+        },
+        "to": {
+          "node": "n9",
+          "port": "texts"
+        }
+      },
+      {
+        "id": "e8",
+        "from": {
+          "node": "n8",
+          "port": "text"
+        },
+        "to": {
+          "node": "n9",
+          "port": "brand"
+        }
+      },
+      {
+        "id": "e9",
+        "from": {
+          "node": "n9",
+          "port": "video"
+        },
+        "to": {
+          "node": "n10",
+          "port": "inputs"
+        }
+      }
+    ],
+    "groups": [],
+    "notes": [
+      {
+        "id": "t1",
+        "x": 600,
+        "y": 850,
+        "w": 420,
+        "h": 260,
+        "text": "Upload three clips of at least four seconds and a song. The clips overlap by 0.5 s and play at volume 0.3. The title enters in the first 3 s; the closing card lasts 2.5 s. Music spans all 13.5 s and fades out for 1.5 s. Edit the layers in the Video Composer. Optionally connect a brand profile with fonts and colours."
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "zoom": 1
+    }
+  },
+  "app": {
+    "enabled": true,
+    "title": "Social video with Composer",
+    "description": "Three four-second clips overlap by half a second in a portrait film with a title, lower third, music and a closing card. No provider costs; ffmpeg and a configured render node are required.",
+    "inputs": [
+      {
+        "node": "n1",
+        "param": "asset",
+        "label": "Clip 1"
+      },
+      {
+        "node": "n2",
+        "param": "asset",
+        "label": "Clip 2"
+      },
+      {
+        "node": "n3",
+        "param": "asset",
+        "label": "Clip 3"
+      },
+      {
+        "node": "n4",
+        "param": "asset",
+        "label": "Music"
+      },
+      {
+        "node": "n5",
+        "param": "text",
+        "label": "Title"
+      },
+      {
+        "node": "n6",
+        "param": "text",
+        "label": "Lower third"
+      },
+      {
+        "node": "n7",
+        "param": "text",
+        "label": "End card text"
+      },
+      {
+        "node": "n8",
+        "param": "text",
+        "label": "Brand profile (optional)"
+      }
+    ],
+    "outputs": [
+      {
+        "node": "n10",
+        "label": "Social video"
+      }
+    ]
+  },
+  "i18n": {
+    "de": {
+      "name": "Social-Video mit Composer",
+      "description": "Drei Clips von je vier Sekunden überlappen sich um eine halbe Sekunde in einem Hochformat-Film mit Titel, Bauchbinde, Musik und Schlusskarte. Keine Anbieter-Kosten; ffmpeg und ein konfigurierter Render-Node sind nötig.",
+      "app.title": "Social-Video mit Composer",
+      "app.description": "Drei Clips von je vier Sekunden überlappen sich um eine halbe Sekunde in einem Hochformat-Film mit Titel, Bauchbinde, Musik und Schlusskarte. Keine Anbieter-Kosten; ffmpeg und ein konfigurierter Render-Node sind nötig.",
+      "note.t1": "Lade drei Clips von mindestens vier Sekunden und einen Song hoch. Die Clips überlappen sich um 0,5 s und laufen mit Lautstärke 0,3. Der Titel erscheint in den ersten 3 s; die Schlusskarte dauert 2,5 s. Die Musik läuft über alle 13,5 s und blendet während 1,5 s aus. Bearbeite die Ebenen im Video-Composer. Verbinde bei Bedarf ein Branding-Profil mit Schriften und Farben.",
+      "app.output.n10": "Social-Video",
+      "param.n10.label": "Social-Video",
+      "node.n1": "Clip 1",
+      "node.n2": "Clip 2",
+      "node.n3": "Clip 3",
+      "node.n4": "Musik",
+      "node.n5": "Titel",
+      "node.n6": "Bauchbinde",
+      "node.n7": "Text der Schlusskarte",
+      "node.n8": "Branding-Profil (freiwillig)",
+      "node.n9": "Video-Composer",
+      "node.n10": "Social-Video",
+      "app.input.n1.asset": "Clip 1",
+      "app.input.n2.asset": "Clip 2",
+      "app.input.n3.asset": "Clip 3",
+      "app.input.n4.asset": "Musik",
+      "app.input.n5.text": "Titel",
+      "app.input.n6.text": "Bauchbinde",
+      "app.input.n7.text": "Text der Schlusskarte",
+      "app.input.n8.text": "Branding-Profil (freiwillig)",
+      "param.n5.text": "Deine nächste Geschichte",
+      "param.n6.text": "Mehr entdecken",
+      "param.n7.text": "Jetzt ansehen"
+    },
+    "es": {
+      "name": "Vídeo social con Composer",
+      "description": "Tres clips de cuatro segundos se solapan medio segundo en un vídeo vertical con título, rótulo inferior, música y tarjeta final. Sin costes de proveedores; requiere ffmpeg y un nodo de render configurado.",
+      "app.title": "Vídeo social con Composer",
+      "app.description": "Tres clips de cuatro segundos se solapan medio segundo en un vídeo vertical con título, rótulo inferior, música y tarjeta final. Sin costes de proveedores; requiere ffmpeg y un nodo de render configurado.",
+      "note.t1": "Sube tres clips de al menos cuatro segundos y una canción. Los clips se solapan 0,5 s y suenan a volumen 0,3. El título entra en los primeros 3 s; la tarjeta final dura 2,5 s. La música cubre los 13,5 s y se desvanece durante 1,5 s. Edita las capas en el Video Composer. Conecta opcionalmente un perfil de marca con fuentes y colores.",
+      "app.output.n10": "Vídeo social",
+      "param.n10.label": "Vídeo social",
+      "node.n1": "Clip 1",
+      "node.n2": "Clip 2",
+      "node.n3": "Clip 3",
+      "node.n4": "Música",
+      "node.n5": "Título",
+      "node.n6": "Rótulo inferior",
+      "node.n7": "Texto de la tarjeta final",
+      "node.n8": "Perfil de marca (opcional)",
+      "node.n9": "Video Composer",
+      "node.n10": "Vídeo social",
+      "app.input.n1.asset": "Clip 1",
+      "app.input.n2.asset": "Clip 2",
+      "app.input.n3.asset": "Clip 3",
+      "app.input.n4.asset": "Música",
+      "app.input.n5.text": "Título",
+      "app.input.n6.text": "Rótulo inferior",
+      "app.input.n7.text": "Texto de la tarjeta final",
+      "app.input.n8.text": "Perfil de marca (opcional)",
+      "param.n5.text": "Tu próxima historia",
+      "param.n6.text": "Descubre más",
+      "param.n7.text": "Ver ahora"
+    }
+  }
+}
