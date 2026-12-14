@@ -63,7 +63,7 @@
   function reset() {
     stopPolling();
     Object.assign(site, { id: null, name: '', container: null, data: null, draft: null, loading: false, error: '', note: '', busy: false,
-      confirm: false, pendingRemove: null, slug: null, watched: false, youtube: '', spotify: '' });
+      confirm: false, pendingRemove: null, slug: null, watched: false, source: 'asset', youtube: '', spotify: '' });
   }
 
   function mount(container, influencer) {
@@ -254,22 +254,63 @@
     return node;
   }
 
+  function addWork(locked) {
+    const group = element('fieldset', 'influencer-site-add');
+    const sources = element('div', 'influencer-site-sources');
+    const panel = element('div', 'influencer-site-source');
+    group.append(element('legend', '', t('influencers.site.addWork')), sources, panel);
+    function showSource(kind) {
+      site.source = kind;
+      panel.replaceChildren();
+      if (kind === 'asset') {
+        // Local media are added from a result so the server receives both ids.
+        panel.appendChild(element('p', 'influencer-field-hint', t('influencers.site.assetHint')));
+        return;
+      }
+      const link = t(kind === 'youtube' ? 'influencers.site.youtubeLink' : 'influencers.site.spotifyLink');
+      const add = t(kind === 'youtube' ? 'influencers.site.youtubeAdd' : 'influencers.site.spotifyAdd');
+      const field = input('input', site[kind], { max: 2000, disabled: locked, onInput: (value) => { site[kind] = value; } });
+      field.placeholder = link;
+      field.setAttribute('aria-label', link);
+      field.spellcheck = false;
+      const button = managerAction(add, () => run(() => addEmbed(kind)), { disabled: locked });
+      button.classList.add('primary');
+      panel.append(field, button);
+    }
+    for (const [kind, label] of [['asset', t('influencers.site.asset')], ['youtube', 'YouTube'], ['spotify', 'Spotify']]) {
+      const option = element('label');
+      const radio = element('input');
+      radio.type = 'radio';
+      radio.name = 'influencer-site-source';
+      radio.value = kind;
+      radio.checked = site.source === kind;
+      radio.disabled = locked;
+      radio.addEventListener('change', () => showSource(kind));
+      option.append(radio, element('span', '', label));
+      sources.appendChild(option);
+    }
+    showSource(site.source);
+    return group;
+  }
+
   function itemRow(item, index, locked) {
     const d = site.draft;
     const info = site.data.site.items.find((entry) => entry.id === item.id) || {};
     const row = element('div', 'influencer-site-item');
-    const thumb = element('div', 'influencer-site-thumb');
+    const head = element('div', 'influencer-site-item-head');
     const provider = info.kind === 'youtube' ? 'YouTube' : info.kind === 'spotify' ? 'Spotify' : '';
     if (info.preview && info.kind === 'image') {
-      const img = element('img');
+      const img = element('img', 'influencer-site-thumb');
       img.src = rel(`${base(site.id).slice(1)}/preview/${info.preview}`);
       img.alt = '';
       img.loading = 'lazy';
-      thumb.appendChild(img);
-    } else {
-      thumb.appendChild(element('span', '', provider || t(info.kind === 'video' ? 'influencers.site.kindVideo' : 'influencers.site.kindImage')));
+      head.appendChild(img);
     }
-    row.appendChild(thumb);
+    const kind = provider || t(info.kind === 'video' ? 'influencers.site.kindVideo' : 'influencers.site.kindImage');
+    head.appendChild(element('span', 'influencer-site-kind', kind));
+    const status = provider ? '' : t(info.hosted ? 'influencers.site.itemHosted' : 'influencers.site.itemDraft');
+    head.appendChild(element('span', 'influencer-field-hint', [info.date, status].filter(Boolean).join(' · ')));
+    row.appendChild(head);
 
     const texts = element('div', 'influencer-site-item-texts');
     const title = input('input', item.title, { max: 120, disabled: locked, onInput: (value) => { item.title = value; } });
@@ -279,7 +320,6 @@
     text.placeholder = t('influencers.site.itemText');
     text.setAttribute('aria-label', t('influencers.site.itemText'));
     texts.append(title, text);
-    texts.appendChild(element('span', 'influencer-field-hint', [info.date, provider || t(info.hosted ? 'influencers.site.itemHosted' : 'influencers.site.itemDraft')].filter(Boolean).join(' · ')));
     row.appendChild(texts);
 
     const actions = element('div', 'influencer-site-item-actions');
@@ -301,7 +341,7 @@
       run(() => removeItem(item.id));
     }, { danger: true, disabled: locked });
     actions.append(up, down, remove);
-    row.appendChild(actions);
+    head.appendChild(actions);
     return row;
   }
 
@@ -391,25 +431,14 @@
     ], (value) => { d.usage = value; }, locked)));
 
     // the pieces
+    container.appendChild(addWork(locked));
     container.appendChild(element('div', 'influencer-field-label', t('influencers.site.items', { n: d.items.length, max: site.data.maxItems || 60 })));
-    if (!d.items.length) container.appendChild(element('p', 'influencer-field-hint', t('influencers.site.itemsEmpty', { name: site.name })));
+    if (!d.items.length) container.appendChild(element('p', 'influencer-field-hint', t('influencers.site.itemsEmpty')));
     else {
       const list = element('div', 'influencer-site-items');
       d.items.forEach((item, index) => list.appendChild(itemRow(item, index, locked)));
       container.appendChild(list);
     }
-    for (const [kind, link, add] of [
-      ['youtube', t('influencers.site.youtubeLink'), t('influencers.site.youtubeAdd')],
-      ['spotify', t('influencers.site.spotifyLink'), t('influencers.site.spotifyAdd')]
-    ]) {
-      const row = element('div', 'influencer-site-row');
-      const field = input('input', site[kind], { max: 2000, disabled: locked, onInput: (value) => { site[kind] = value; } });
-      field.placeholder = link;
-      field.setAttribute('aria-label', link);
-      row.append(field, managerAction(add, () => run(() => addEmbed(kind)), { disabled: locked }));
-      container.appendChild(row);
-    }
-
     if (site.error) container.appendChild(element('div', 'branding-import-feedback error', site.error));
     if (s.lastError && !running) container.appendChild(element('div', 'branding-import-feedback error', s.lastError));
     if (job && job.state === 'done' && job.errors && job.errors.length) {
