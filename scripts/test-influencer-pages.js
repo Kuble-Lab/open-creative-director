@@ -227,16 +227,32 @@ async function run(iso) {
   const limitFigure = await make();
   await pages.writeSite(limitFigure.id, (site) => { site.items = Array.from({ length: 60 }, (_, i) => ({ id: `w${i.toString(16).padStart(10, '0')}`, kind: 'image' })); });
   await assert.rejects(pages.addItem(limitFigure.id, { sessionId: session.id, assetId: 'img-001' }, options), hasCode('SITE_ITEM_LIMIT'));
-  // A film on YouTube needs no upload: the published page embeds the player.
+  // Both players are present in preview and publication without an upload.
   const tubeFigure = await make();
   const tube = (await pages.addItem(tubeFigure.id, { youtube: 'https://youtu.be/9kqGUuzK5_s', title: 'Film' }, options)).item;
   assert.equal(tube.kind, 'youtube');
   assert.equal(tube.youtube, '9kqGUuzK5_s');
-  assert.ok((await pages.previewFile(tubeFigure.id, 'index.html', options)).content.includes('youtube-nocookie.com/embed/9kqGUuzK5_s'));
+  const albumId = '651lkvB9yVpuJWVSIciOM9';
+  const spotify = `https://open.spotify.com/album/${albumId}?si=test`;
+  await assert.rejects(pages.addItem(tubeFigure.id, { spotify: 'https://example.org' }, options), { code: 'SITE_INVALID', message: 'Das ist kein Link zu Spotify.' });
+  for (const input of [{ spotify, youtube: tube.youtube }, { spotify, assetId: 'img-001', sessionId: session.id }, { spotify, sessionId: session.id }, {}]) {
+    await assert.rejects(pages.addItem(tubeFigure.id, input, options), /genau eine Quelle/);
+  }
+  const album = (await pages.addItem(tubeFigure.id, { spotify, title: 'LP', description: 'Debüt' }, options)).item;
+  assert.equal(album.kind, 'spotify');
+  assert.deepEqual(album.spotify, { type: 'album', id: albumId });
+  assert.equal(album.local, false);
+  assert.equal(album.title, 'LP');
+  assert.equal(album.description, 'Debüt');
+  const preview = (await pages.previewFile(tubeFigure.id, 'index.html', options)).content;
   host.calls.length = 0;
   finish = await (await begin(tubeFigure.id)).finished;
   assert.equal(finish.errors.length, 0);
-  assert.ok(host.calls.filter((call) => call.name === 'publish_site').flatMap((call) => call.args.files).find((file) => file.path === 'index.html').content.includes('youtube-nocookie.com/embed/9kqGUuzK5_s'));
+  const publishedPage = host.calls.filter((call) => call.name === 'publish_site').flatMap((call) => call.args.files).find((file) => file.path === 'index.html').content;
+  for (const page of [preview, publishedPage]) {
+    assert.ok(page.includes('youtube-nocookie.com/embed/9kqGUuzK5_s'));
+    assert.ok(page.includes(`open.spotify.com/embed/album/${albumId}`));
+  }
   assert.ok(!host.calls.some((call) => call.name === 'import_asset_from_url'));
   await assert.rejects(pages.addItem(limitFigure.id, { youtube: '9kqGUuzK5_s' }, options), hasCode('SITE_ITEM_LIMIT'));
   const deleted = await make();
@@ -287,14 +303,15 @@ async function directRouteChecks(iso, id, host) {
   Object.assign(off, host);
   let result = await invoke('get', '/preview', { suffix: '/preview' });
   assert.equal(result.status, 302);
-  assert.equal(result.location, `${base}/preview/`);
+  assert.equal(result.location, 'preview/');
+  assert.equal(new URL(result.location, `https://example.org/studio${base}/preview`).pathname, `/studio${base}/preview/`);
   result = await invoke('get', '/preview', { suffix: '/preview/' });
   assert.equal(result.status, 200);
   assert.ok(result.body.startsWith('<!DOCTYPE html>'));
   assert.match(result.headers['Content-Security-Policy'], /default-src 'none'.*style-src 'self'.*connect-src 'none'/);
   assert.doesNotMatch(result.headers['Content-Security-Policy'], /unsafe-inline/);
   assert.match(result.headers['Content-Security-Policy'], /style-src 'self' 'sha256-[A-Za-z0-9+/=]+';/);
-  assert.match(result.headers['Content-Security-Policy'], /frame-src https:\/\/www\.youtube-nocookie\.com;/);
+  assert.match(result.headers['Content-Security-Policy'], /frame-src https:\/\/www\.youtube-nocookie\.com https:\/\/open\.spotify\.com;/);
   assert.equal(result.headers['X-Content-Type-Options'], 'nosniff');
   assert.equal(result.headers['Cache-Control'], 'no-store');
   assert.equal(result.headers['Referrer-Policy'], 'no-referrer');
@@ -339,9 +356,17 @@ async function httpChecks(iso, id, host, png) {
   }
   assert.equal(host.calls.length, hostCalls, 'denied requests never contact the website host');
   assert.equal((await iso.request('/api/influencers/claudia/site', { as: OWNER })).status, 403);
+  const spotify = 'spotify:album:651lkvB9yVpuJWVSIciOM9';
+  result = await iso.request(route + '/items', { as: OWNER, method: 'POST', json: { spotify, title: 'LP', description: 'Debüt' } });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.item.kind, 'spotify');
+  result = await iso.request(route + '/items', { as: OWNER, method: 'POST', json: { spotify, youtube: '9kqGUuzK5_s' } });
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /genau eine Quelle/);
   result = await iso.request(route + '/preview/', { as: OWNER });
   assert.equal(result.status, 200);
   assert.match(result.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(result.headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com https:\/\/open\.spotify\.com;/);
   assert.match(result.headers.get('content-security-policy'), /connect-src 'none'/);
   assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(result.headers.get('cache-control'), 'no-store');

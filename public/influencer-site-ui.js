@@ -63,7 +63,7 @@
   function reset() {
     stopPolling();
     Object.assign(site, { id: null, name: '', container: null, data: null, draft: null, loading: false, error: '', note: '', busy: false,
-      confirm: false, pendingRemove: null, slug: null, watched: false });
+      confirm: false, pendingRemove: null, slug: null, watched: false, youtube: '', spotify: '' });
   }
 
   function mount(container, influencer) {
@@ -185,12 +185,13 @@
     }
   }
 
-  async function addYoutube() {
+  async function addEmbed(kind) {
     const id = site.id;
     try {
-      const answer = await api(`${base(id)}/items`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ youtube: site.youtube || '' }) });
+      const answer = await api(`${base(id)}/items`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [kind]: site[kind] || '' }) });
       if (!showing(id)) return;
-      site.youtube = '';
+      site[kind] = '';
+      site.error = '';
       take({ ...site.data, site: answer.site }, { keepDraft: true });
     } catch (err) {
       if (showing(id)) site.error = err.message;
@@ -258,6 +259,7 @@
     const info = site.data.site.items.find((entry) => entry.id === item.id) || {};
     const row = element('div', 'influencer-site-item');
     const thumb = element('div', 'influencer-site-thumb');
+    const provider = info.kind === 'youtube' ? 'YouTube' : info.kind === 'spotify' ? 'Spotify' : '';
     if (info.preview && info.kind === 'image') {
       const img = element('img');
       img.src = rel(`${base(site.id).slice(1)}/preview/${info.preview}`);
@@ -265,7 +267,7 @@
       img.loading = 'lazy';
       thumb.appendChild(img);
     } else {
-      thumb.appendChild(element('span', '', info.kind === 'youtube' ? 'YouTube' : t(info.kind === 'video' ? 'influencers.site.kindVideo' : 'influencers.site.kindImage')));
+      thumb.appendChild(element('span', '', provider || t(info.kind === 'video' ? 'influencers.site.kindVideo' : 'influencers.site.kindImage')));
     }
     row.appendChild(thumb);
 
@@ -277,7 +279,7 @@
     text.placeholder = t('influencers.site.itemText');
     text.setAttribute('aria-label', t('influencers.site.itemText'));
     texts.append(title, text);
-    texts.appendChild(element('span', 'influencer-field-hint', [info.date, info.kind === 'youtube' ? 'YouTube' : t(info.hosted ? 'influencers.site.itemHosted' : 'influencers.site.itemDraft')].filter(Boolean).join(' · ')));
+    texts.appendChild(element('span', 'influencer-field-hint', [info.date, provider || t(info.hosted ? 'influencers.site.itemHosted' : 'influencers.site.itemDraft')].filter(Boolean).join(' · ')));
     row.appendChild(texts);
 
     const actions = element('div', 'influencer-site-item-actions');
@@ -396,13 +398,17 @@
       d.items.forEach((item, index) => list.appendChild(itemRow(item, index, locked)));
       container.appendChild(list);
     }
-    // a film that is already on YouTube comes in by its link
-    const tubeRow = element('div', 'influencer-site-row');
-    const tube = input('input', site.youtube, { max: 200, disabled: locked, onInput: (value) => { site.youtube = value; } });
-    tube.placeholder = t('influencers.site.youtubeLink');
-    tube.setAttribute('aria-label', t('influencers.site.youtubeLink'));
-    tubeRow.append(tube, managerAction(t('influencers.site.youtubeAdd'), () => run(addYoutube), { disabled: locked }));
-    container.appendChild(tubeRow);
+    for (const [kind, link, add] of [
+      ['youtube', t('influencers.site.youtubeLink'), t('influencers.site.youtubeAdd')],
+      ['spotify', t('influencers.site.spotifyLink'), t('influencers.site.spotifyAdd')]
+    ]) {
+      const row = element('div', 'influencer-site-row');
+      const field = input('input', site[kind], { max: 2000, disabled: locked, onInput: (value) => { site[kind] = value; } });
+      field.placeholder = link;
+      field.setAttribute('aria-label', link);
+      row.append(field, managerAction(add, () => run(() => addEmbed(kind)), { disabled: locked }));
+      container.appendChild(row);
+    }
 
     if (site.error) container.appendChild(element('div', 'branding-import-feedback error', site.error));
     if (s.lastError && !running) container.appendChild(element('div', 'branding-import-feedback error', s.lastError));

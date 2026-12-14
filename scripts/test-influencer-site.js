@@ -97,4 +97,56 @@ const tube = fileOf(site.buildSite({ influencer: { name: 'Nova', full: 'x' }, la
 assert.equal((tube.match(/<article /g) || []).length, 1, 'only the piece with a real id is shown');
 assert.ok(tube.includes('<iframe src="https://www.youtube-nocookie.com/embed/9kqGUuzK5_s?rel=0"') && tube.includes('referrerpolicy="strict-origin-when-cross-origin"') && tube.includes('1 piece'));
 
+const id = '651lkvB9yVpuJWVSIciOM9';
+const album = `https://open.spotify.com/album/${id}?si=longShareCode&ref=demo`;
+for (const link of [album, album.replace('/album/', '/intl-de/album/'), `spotify:album:${id}`]) {
+  assert.deepStrictEqual(site.spotifyRef(link), { type: 'album', id });
+}
+for (const type of ['track', 'playlist', 'artist', 'episode', 'show']) {
+  assert.deepStrictEqual(site.spotifyRef(`https://open.spotify.com/${type}/${id}`), { type, id });
+}
+for (const link of [album.replace('spotify.com', 'spotify.com.example'), album.replace('https:', 'http:'),
+  album.replace('open.', 'user:pw@open.'), album.replace(id, id.slice(1)), album.replace(id, id + 'a'),
+  album.replace('album', 'embed/album'), 'javascript:alert(1)', `spotify:video:${id}`, `spotify:track:${id}?`, null]) {
+  assert.strictEqual(site.spotifyRef(link), null, String(link));
+}
+const music = fileOf(site.buildSite({ influencer, items: [
+  { kind: 'spotify', spotify: site.spotifyRef(album), title: 'A "<mix>" & B', description: '<script>' },
+  { kind: 'spotify', spotify: { type: 'track', id } },
+  ...[null, { type: 'album', id: [id] }, { type: 'album', id: id + '" onload="' }, { type: '../album', id }, { type: 'constructor', id }]
+    .map((spotify) => ({ kind: 'spotify', spotify, src: 'assets/work/a.mp4' }))
+] }), 'index.html');
+assert.equal((music.match(/<article /g) || []).length, 2);
+assert.ok(music.includes('piece-spotify piece-lead') && music.includes('class="frame embed-spotify embed-spotify-album"'));
+assert.ok(music.includes(`src="https://open.spotify.com/embed/album/${id}?utm_source=generator&amp;theme=0"`));
+assert.ok(music.includes('title="A &quot;&lt;mix&gt;&quot; &amp; B" loading="lazy"'));
+assert.ok(music.includes('embed-spotify-track') && music.includes('>Album</span><h3>') && music.includes('&lt;script&gt;'));
+
+const withLinks = fileOf(site.buildSite({ influencer: { name: 'Nova', tagline: `Hören auf ${album}.` },
+  about: `Neu «${album}». Mehr auf http://example.org/${'a'.repeat(400)}. javascript:alert(1)` }), 'index.html');
+assert.ok(withLinks.includes('<div class="prose prose-xl-long">'));
+assert.ok(withLinks.includes(`<span class="w">Neu</span> «<a class="link-chip" href="${album.replace('&', '&amp;')}" rel="noopener noreferrer" target="_blank">Auf Spotify hören</a>».`));
+assert.ok(withLinks.includes('>example.org/' + 'a'.repeat(20) + '…</a>.'));
+assert.doesNotMatch(withLinks, /<span class="w">https?:|href="javascript:/);
+assert.ok(withLinks.includes('<p class="tagline">Hören auf open.spotify.com.</p>'));
+assert.ok(withLinks.includes('<meta name="description" content="Hören auf open.spotify.com.">'));
+for (const [lang, label, listen] of [['en', 'Episode', 'Listen on Spotify'], ['es', 'Episodio', 'Escuchar en Spotify']]) {
+  const localized = fileOf(site.buildSite({ influencer: { name: 'Nova' }, lang, about: album,
+    items: [{ kind: 'spotify', spotify: { type: 'episode', id } }] }), 'index.html');
+  assert.ok(localized.includes(`class="spotify-type">${label}</span>`) && localized.includes(`>${listen}</a>`));
+  assert.ok(localized.includes('<meta name="description" content="open.spotify.com">'));
+}
+const fallback = fileOf(site.buildSite({ influencer: { name: 'Nova', tagline: '(https://example.org/Note_(music)).' } }), 'index.html');
+assert.ok(fallback.includes('href="https://example.org/Note_(music)"') && fallback.includes('</a>).'));
+assert.ok(fileOf(site.buildSite({ influencer, about: 'a'.repeat(141) }), 'index.html').includes('class="prose prose-long"'));
+assert.ok(html.includes('class="prose"'));
+const css = fileOf(out, 'assets/styles.css');
+assert.match(css, /\.embed-spotify \{[^}]*height: 352px/);
+assert.match(css, /\.embed-spotify-track, \.embed-spotify-episode \{ height: 152px/);
+for (const selector of ['.prose', '.hero-text', '.tagline', '.about', 'h1', '.piece-text']) {
+  const rule = css.split(`\n${selector} {`)[1].split('}')[0];
+  assert.match(rule, /min-width: 0/);
+  assert.match(rule, /overflow-wrap: anywhere/);
+}
+
 console.log('test-influencer-site.js: ok');
