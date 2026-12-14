@@ -177,11 +177,16 @@ async function main() {
     assert.deepEqual(draft.site.allowed_emails, ['reader@example.com']);
     await refused(start, 'update_influencer_site', { ...args, made_up: true }, /not a known property/);
     const add = (source, extra = {}) => ok(start, 'add_influencer_site_item', { ...args, title: 'Work', description: 'A test work', ...source, ...extra });
-    for (const source of [{}, { youtube: 'https://youtu.be/9kqGUuzK5_s', asset_id: image.asset_id }, { workflow_id: 'missing' }]) {
+    const spotify = 'spotify:album:651lkvB9yVpuJWVSIciOM9';
+    for (const source of [{}, { spotify, youtube: '9kqGUuzK5_s' }, { spotify, asset_id: image.asset_id }, { spotify, workflow_id: 'missing' },
+      { youtube: 'https://youtu.be/9kqGUuzK5_s', asset_id: image.asset_id }, { workflow_id: 'missing' }]) {
       await refused(start, 'add_influencer_site_item', { ...args, title: 'Bad', description: '', ...source }, /exactly one source/);
     }
     const youtube = await add({ youtube: 'https://youtu.be/9kqGUuzK5_s' });
     assert.equal(youtube.item.kind, 'youtube');
+    const album = await add({ spotify });
+    assert.equal(album.item.kind, 'spotify');
+    assert.equal(album.site.items[0].id, album.item.id);
     const uploadItem = await add({ asset_id: image.asset_id });
     assert.equal(uploadItem.item.kind, 'image', 'an upload ledger entry is accepted by the shared page service');
     assert.equal(uploadItem.item.file, undefined);
@@ -212,7 +217,7 @@ async function main() {
     assert.deepEqual(reordered.site.items.map((item) => item.id), allItems.map((item) => item.id));
     await refused(start, 'update_influencer_site', { ...args, items: allItems.slice(1) }, /SITE_INVALID/);
     await ok(start, 'remove_influencer_site_item', { ...args, item_id: uploadItem.item.id });
-    assert.equal((await ok(read, 'get_influencer_site', args)).site.items.length, 2);
+    assert.equal((await ok(read, 'get_influencer_site', args)).site.items.length, 3);
 
     // Publish a page without local images so the test needs no ffmpeg, public media URL or real host.
     const publisher = await ok(start, 'create_influencer', { name: 'Published figure', full: 'Invented', consent: true });

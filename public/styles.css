@@ -6287,12 +6287,13 @@ html.nv-active .mobile-menu-button {
 
 .influencer-site-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
 .influencer-site-row .settings-input {
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   min-width: 0;
 }
 
@@ -6315,61 +6316,130 @@ html.nv-active .mobile-menu-button {
   overflow-wrap: anywhere;
 }
 
-.influencer-site-items {
+.influencer-site-add,
+.influencer-site-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
 }
 
-.influencer-site-item {
+.influencer-site-add {
+  margin-block: 8px;
+}
+
+.influencer-site-add .influencer-field-hint,
+.influencer-site-item .influencer-field-hint {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.influencer-site-sources {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-  padding: 8px;
-  border: 1px solid var(--line-soft);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 4px;
   border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.influencer-site-sources label {
+  position: relative;
+  display: grid;
+  cursor: pointer;
+}
+
+.influencer-site-sources input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.influencer-site-sources span {
+  display: grid;
+  place-items: center;
+  padding: 8px 4px;
+  border-radius: 6px;
+  color: var(--text-dim);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.influencer-site-sources input:checked + span,
+.influencer-site-kind {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.influencer-site-sources input:disabled + span {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.influencer-site-sources input:focus-visible + span,
+.influencer-site button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.influencer-site-source,
+.influencer-site-item-head,
+.influencer-site-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.influencer-site-source .settings-input {
+  flex: 1 1 200px;
+}
+
+.influencer-site .influencer-site-source .branding-manager-action {
+  align-self: stretch;
+  width: auto;
+}
+
+.influencer-site-kind {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .influencer-site-thumb {
-  width: 72px;
-  height: 72px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  color: var(--text-faint);
-  font-size: 11px;
-}
-
-.influencer-site-thumb img {
-  width: 100%;
-  height: 100%;
   object-fit: cover;
-  display: block;
 }
 
+.influencer-site-items,
 .influencer-site-item-texts {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .influencer-site-item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
-  max-width: 150px;
+  margin-left: auto;
+  gap: 4px;
 }
 
 .influencer-group .influencer-site-item-actions .branding-manager-action {
   align-self: auto;
-  padding: 4px 9px;
-  font-size: 11.5px;
+  width: auto;
+  min-width: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
 .influencer-site-errors {
@@ -6436,21 +6506,5 @@ body.has-website-host .site-add-action {
   border-color: var(--line);
 }
 
-@media (max-width: 640px) {
-  .influencer-site-item {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-
-  .influencer-site-thumb {
-    width: 56px;
-    height: 56px;
-  }
-
-  .influencer-site-item-actions {
-    grid-column: 1 / -1;
-    max-width: none;
-    justify-content: flex-start;
-  }
-}
-.influencer-site-row button { white-space: nowrap; flex: none; }
+.influencer-site-row button { width: auto; flex: none; max-width: 100%; }
 .influencer-site a { color: var(--accent); }
