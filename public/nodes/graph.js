@@ -1290,6 +1290,8 @@
           const def = reg.types.get(target.type);
           // Only nodes that make the media from the dragged output (and maybe an optional extra): one that also
           // needs a video of its own (overlay, extend, motion transfer) is an editor of videos, not a way to get one.
+          // A text prompt alone cannot start a reference-only generator. Keep it searchable without the text-to-media boost.
+          if (fromText && def?.inputs?.some(port => port.required && parseType(port.type)?.base === 'image')) return target;
           const needsVideo = def && (def.inputs || []).some((port) => port.required && parseType(port.type)?.base === 'video');
           const makes = (base) => Boolean(def) && (def.outputs || []).some((port) => parseType(port.type)?.base === base);
           // Optional or required input makes no difference here: a generator that takes the image only as an
@@ -1310,14 +1312,14 @@
 
   // Filters and orders palette entries (pure part of the command palette).
   // entries: [{ type, category, label, model? }] plus the searchable parts (see searchFields) or a plain `search` text.
-  // options: query, category, filter ({ dir, type, multiple? } from a dragged connection), limit (nodes, default 150),
+  // options: query, category, filter ({ dir, type, multiple? } from a dragged connection), limit (nodes, default entire registry),
   // modelLimit (Higgsfield model entries, default 30).
   // Models need a search text (or their own category chip): without one they never crowd the nodes out. They have
   // their own limit, so many models cannot push a node out of the list either; the number that did not fit is
   // returned as `hiddenModels` on the array. Returns the entries (with `compat` = the matching port target or null),
   // best match first.
   function rankPaletteEntries(reg, entries, options = {}) {
-    const { query = '', category = 'all', filter = null, limit = 150, modelLimit = 30 } = options;
+    const { query = '', category = 'all', filter = null, limit = reg.list.length, modelLimit = 30 } = options;
     const parsed = parseSearchQuery(query);
     const hasQuery = parsed.tokens.length > 0;
     let list = entries;

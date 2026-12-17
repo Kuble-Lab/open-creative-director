@@ -86,7 +86,7 @@ function setup(lang, role, models = 0) {
 
 function search(lang, role, query, { models = 0, filter = null, category = 'all' } = {}) {
   const { reg, entries } = setup(lang, role, models);
-  return graphLib.rankPaletteEntries(reg, entries, { query, filter, category, limit: 150, modelLimit: category === 'higgsfield' ? 90 : 30 });
+  return graphLib.rankPaletteEntries(reg, entries, { query, filter, category, modelLimit: category === 'higgsfield' ? 90 : 30 });
 }
 
 const types = (results, count = results.length) => results.slice(0, count).map((entry) => (entry.model ? `model:${entry.label}` : entry.type));

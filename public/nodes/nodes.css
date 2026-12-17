@@ -10277,3 +10277,45 @@ button.nv-scene-preview:focus-visible {
 .nv-vcmp-key { position: absolute; z-index: 2; top: 50%; width: 10px; height: 10px; padding: 0; border: 1px solid #101827; background: #ffe4ad; transform: translate(-50%, -50%) rotate(45deg); cursor: ew-resize; touch-action: none; }
 .nv-vcmp-key.is-selected, .nv-vcmp-key:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .nv-vcmp-bar.is-subtitles { background: #57436b; border-color: #a48cbd; }
+
+/* Runway 3D Studio: a local sample before the first run. */
+.nv-studio-setup:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 18px;
+  color: var(--accent);
+}
+.nv-studio-stage {
+  margin: 14px 0 10px;
+  display: grid;
+  place-items: center;
+  background: #e7e9ed;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.nv-studio-shot {
+  width: min(100%, 54vh);
+  mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+  aspect-ratio: 1;
+  object-fit: contain;
+  display: block;
+}
+.nv-studio-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 10px);
+}
+.nv-studio-angle {
+  border: 2px solid transparent;
+  background: none;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 9px;
+}
+.nv-studio-angle img { display: block; width: 100%; border-radius: 5px; }
+.nv-studio-angle[aria-pressed=true], .nv-studio-angle:hover { border-color: var(--accent); }
+.nv-studio .nv-hint { margin: 12px 0 0; }

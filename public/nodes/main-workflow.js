@@ -19,6 +19,7 @@
 
   let registryPromise = null;
   let registryWatcher = null;
+  global.addEventListener?.('oc-runway-changed', () => registryWatcher?.check({ force: true }));
   // Option lists that depend on a connection (Higgsfield) and are fetched again when the availability changes.
   const CONNECTION_OPTION_SOURCES = ['higgsfield-image-models', 'higgsfield-video-models', 'higgsfield-voices'];
 

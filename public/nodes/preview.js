@@ -167,6 +167,23 @@
     }
   }
 
+  // The viewer assumes a WebGL2 renderer exists even before it can emit an
+  // error event. With hardware acceleration disabled, keep the poster instead.
+  let webglReady;
+  function hasWebGL() {
+    if (webglReady !== undefined) return webglReady;
+    const canvas = document.createElement('canvas');
+    if (!canvas.getContext) return false;
+    try {
+      const context = canvas.getContext('webgl2');
+      webglReady = Boolean(context);
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch (_) {
+      webglReady = false;
+    }
+    return webglReady;
+  }
+
   // Loads the bundled <model-viewer> (a module script next to the app, relative like the other scripts) the first time a
   // 3D model is shown, not with every page view. Resolves true once the element is defined, false when it cannot be loaded.
   function loadModelViewer() {
@@ -227,6 +244,10 @@
       else box.append(icon('cube', 28));
       box.append(el('span', { text: T('nodes.model.unavailable') }));
       wrap.append(box);
+    }
+    if (!hasWebGL()) {
+      fallback();
+      return wrap;
     }
     viewer.addEventListener('load', () => status.remove());
     viewer.addEventListener('error', () => {

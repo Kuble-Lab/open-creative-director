@@ -375,6 +375,7 @@ async function saveSetting(name, value, row, input) {
     resetSettingsDelete();
     renderSettings();
     showSettingsFeedback(t('settings.saved', { name }));
+    if (name === 'RUNWAYML_API_SECRET') window.dispatchEvent(new Event('oc-runway-changed'));
     refreshRuntimeConfigStatus().catch(() => {});
   } catch (err) {
     showSettingsFeedback(t('settings.saveFailed', { error: err.message }), { error: true });
@@ -394,6 +395,7 @@ async function deleteSetting(name, row) {
     resetSettingsDelete();
     renderSettings();
     showSettingsFeedback(t('settings.deleted', { name }));
+    if (name === 'RUNWAYML_API_SECRET') window.dispatchEvent(new Event('oc-runway-changed'));
     refreshRuntimeConfigStatus().catch(() => {});
   } catch (err) {
     showSettingsFeedback(t('settings.deleteFailed', { error: err.message }), { error: true });

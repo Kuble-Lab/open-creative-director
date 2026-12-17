@@ -1,0 +1,89 @@
+{
+  "id": "runway-3d-studio",
+  "format": "ocd.workflow",
+  "version": 1,
+  "name": "Runway 3D Studio · Photo to 360°",
+  "description": "Upload a photo or sketch. Runway creates one textured 3D model. The local camera delivers six PNG views and a seamless 360° MP4 loop.",
+  "requires": ["runway", "ffmpeg"],
+  "graph": {
+    "nodes": [
+      { "id": "n1", "type": "input.image", "typeVersion": 1, "x": 40, "y": 360, "title": "Photo or sketch", "params": { "asset": null } },
+      { "id": "n2", "type": "runway.mesh", "typeVersion": 1, "x": 460, "y": 340, "title": "Runway 3D", "params": { "source": "photo", "model": "tripo3d_h3_1", "detail": "standard", "pbr": false } },
+      { "id": "n3", "type": "image.camera_3d", "typeVersion": 1, "x": 910, "y": 20, "title": "Six views", "params": { "camera_view": "catalog", "backdrop": "studio", "aspect_ratio": "1:1" } },
+      { "id": "n4", "type": "video.orbit_3d", "typeVersion": 1, "x": 910, "y": 650, "title": "360° rotation", "params": { "duration": 4, "backdrop": "studio", "aspect_ratio": "1:1", "azimuth": 0, "elevation": 12 } },
+      { "id": "n5", "type": "output.result", "typeVersion": 1, "x": 1360, "y": 20, "params": { "label": "Views · PNG" } },
+      { "id": "n6", "type": "output.result", "typeVersion": 1, "x": 1360, "y": 650, "params": { "label": "360° · MP4" } },
+      { "id": "n7", "type": "output.result", "typeVersion": 1, "x": 460, "y": 940, "params": { "label": "3D model · GLB" } }
+    ],
+    "edges": [
+      { "id": "e1", "from": { "node": "n1", "port": "image" }, "to": { "node": "n2", "port": "image" } },
+      { "id": "e2", "from": { "node": "n2", "port": "model" }, "to": { "node": "n3", "port": "model" } },
+      { "id": "e3", "from": { "node": "n2", "port": "model" }, "to": { "node": "n4", "port": "model" } },
+      { "id": "e4", "from": { "node": "n3", "port": "views" }, "to": { "node": "n5", "port": "inputs" } },
+      { "id": "e5", "from": { "node": "n4", "port": "video" }, "to": { "node": "n6", "port": "inputs" } },
+      { "id": "e6", "from": { "node": "n2", "port": "model" }, "to": { "node": "n7", "port": "inputs" } }
+    ],
+    "groups": [],
+    "notes": [
+      { "id": "t1", "x": 40, "y": 20, "w": 340, "h": 230, "text": "Start with one object against a plain background. Only the model costs Runway credits. To change the angle, run the camera with the saved model. Connect Image to a video node for a single shot or Views for the full series." }
+    ],
+    "viewport": { "x": 0, "y": 0, "zoom": 0.46 }
+  },
+  "app": {
+    "enabled": true,
+    "title": "Runway 3D Studio",
+    "description": "Choose a front view of a single object. Runway builds the model once. Download the video, six images and the 3D file.",
+    "inputs": [
+      { "node": "n1", "param": "asset", "label": "Photo or sketch" },
+      { "node": "n4", "param": "aspect_ratio", "label": "Video format" },
+      { "node": "n4", "param": "duration", "label": "Rotation duration (seconds)" }
+    ],
+    "outputs": [
+      { "node": "n6", "label": "360° · MP4" },
+      { "node": "n5", "label": "Six views · PNG" },
+      { "node": "n7", "label": "3D model · GLB" }
+    ]
+  },
+  "i18n": {
+    "de": {
+      "name": "Runway 3D Studio · Vom Foto zur 360°-Ansicht",
+      "description": "Lade ein Foto oder eine Skizze hoch. Runway erstellt ein 3D-Modell mit Textur. Die lokale Kamera liefert sechs PNG-Ansichten und eine nahtlose 360°-Drehung als MP4.",
+      "node.n1": "Foto oder Skizze",
+      "node.n2": "Runway 3D",
+      "node.n3": "Sechs Ansichten",
+      "node.n4": "360°-Drehung",
+      "param.n5.label": "Ansichten · PNG",
+      "param.n6.label": "360° · MP4",
+      "param.n7.label": "3D-Modell · GLB",
+      "note.t1": "Nimm ein einzelnes Objekt vor einem ruhigen Hintergrund. Nur das Modell kostet Runway-Credits. Für andere Winkel starte die Kamera mit dem gespeicherten Modell. Verbinde «Bild» für eine einzelne Aufnahme oder «Ansichten» für die ganze Serie mit einem Video-Node.",
+      "app.title": "Runway 3D Studio",
+      "app.description": "Wähle ein Foto oder eine Skizze von vorne. Runway baut das Modell einmal. Danach kannst du das Video, sechs Bilder und die 3D-Datei herunterladen.",
+      "app.input.n1.asset": "Foto oder Skizze",
+      "app.input.n4.aspect_ratio": "Videoformat",
+      "app.input.n4.duration": "Dauer der Drehung (Sekunden)",
+      "app.output.n5": "Sechs Ansichten · PNG",
+      "app.output.n6": "360° · MP4",
+      "app.output.n7": "3D-Modell · GLB"
+    },
+    "es": {
+      "name": "Runway 3D Studio · De una foto a 360°",
+      "description": "Sube una foto o un boceto. Runway crea un modelo 3D con textura. La cámara local genera seis vistas PNG y un vídeo MP4 en bucle de 360°.",
+      "node.n1": "Foto o boceto",
+      "node.n2": "Runway 3D",
+      "node.n3": "Seis vistas",
+      "node.n4": "Giro de 360°",
+      "param.n5.label": "Vistas · PNG",
+      "param.n6.label": "360° · MP4",
+      "param.n7.label": "Modelo 3D · GLB",
+      "note.t1": "Usa un objeto sobre un fondo liso. Solo el modelo consume créditos de Runway. Para cambiar el ángulo usa la cámara con el modelo guardado. Conecta Imagen a un nodo de vídeo para una toma o Vistas para toda la serie.",
+      "app.title": "Runway 3D Studio",
+      "app.description": "Elige una vista frontal del objeto. Runway crea un solo modelo. Descarga el vídeo, las seis imágenes y el archivo 3D.",
+      "app.input.n1.asset": "Foto o boceto",
+      "app.input.n4.aspect_ratio": "Formato de vídeo",
+      "app.input.n4.duration": "Duración del giro (segundos)",
+      "app.output.n5": "Seis vistas · PNG",
+      "app.output.n6": "360° · MP4",
+      "app.output.n7": "Modelo 3D · GLB"
+    }
+  }
+}
