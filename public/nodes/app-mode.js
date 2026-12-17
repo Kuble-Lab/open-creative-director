@@ -679,6 +679,8 @@
       const formCard = el('section', { class: 'nv-appcard nv-appform', 'aria-label': app.title });
       formCard.append(el('h1', { class: 'nv-apptitle', text: app.title }));
       if (app.description) formCard.append(el('p', { class: 'nv-appdesc', text: app.description }));
+      const studio = isStudio() ? el('div', { class: 'nv-studio-setup' }) : null;
+      if (studio) formCard.append(studio);
       const fieldsBox = el('div', { class: 'nv-appfields' });
       formCard.append(fieldsBox);
 
@@ -710,7 +712,8 @@
 
       grid.append(formCard, results);
       wrap.append(grid);
-      s.refs = { fieldsBox, runBtn, cancelBtn, hint, stepLine, redoBtn, replanBtn, resumeBox, statusBox, resultsHead, outputsBox };
+      s.refs = { studio, fieldsBox, runBtn, cancelBtn, hint, stepLine, redoBtn, replanBtn, resumeBox, statusBox, resultsHead, outputsBox };
+      studioSetup();
       refreshVisibility();
       renderRunButton();
       renderStatus();
@@ -1394,6 +1397,8 @@
       hint.textContent = '';
       hint.className = 'nv-apphint';
       if (active) return;
+      // Before a photo is selected, the studio already shows the upload target and key setup.
+      if (s.refs.studio && s.fields.some(field => field.param.kind === 'asset' && !s.values.get(field.key))) return;
       if (flow && !flow.done) stepLine.textContent = stepText(flow, stages);
       if (s.planError) {
         const issues = issueMessages(s.planError.issues);
@@ -1425,7 +1430,7 @@
       }
       const totals = info.totals;
       const amount = costText({ usd: totals.usd, credits: totals.credits }, { estimate: true });
-      const parts = [T('nodes.app.hintPaid', { count: info.paid.length })];
+      const parts = [info.paid.length === 1 ? T('nodes.app.hintPaidOne') : T('nodes.app.hintPaid', { count: info.paid.length })];
       if (amount) parts.push(amount);
       if (totals.unknownNodes) parts.push(T('nodes.run.confirm.unknownCount', { count: totals.unknownNodes }));
       hint.classList.add('is-paid');
@@ -1960,11 +1965,21 @@
       else media.addEventListener('loadedmetadata', apply, { once: true });
     }
 
+    function modelPoster(leaf) {
+      if (leaf.type !== 'model3d') return null;
+      for (const result of Object.values(s.results?.nodes || {})) {
+        const entry = result.history?.find(item => item.id === result.selected?.entry);
+        const variant = entry?.variants?.[result.selected?.variant || 0];
+        if (variant?.model?.assetId === leaf.assetId && variant.preview?.type === 'image') return variant.preview;
+      }
+      return null;
+    }
+
     function leafCell(leaf, index, onOpen) {
       const cell = el('div', { class: `nv-appleaf is-${leaf.type}` });
       if (OCD.preview.isMedia(leaf)) {
         const frame = el('div', { class: 'nv-appleaf-frame' });
-        const media = OCD.preview.mediaNode(leaf, { scrolling: true });
+        const media = OCD.preview.mediaNode(leaf, { poster: modelPoster(leaf), scrolling: true });
         frame.append(media);
         shapeToFilm(media, media);
         if (leaf.type === 'image') {
@@ -2002,7 +2017,7 @@
       }
       const frame = el('div', { class: 'nv-appgal-frame' });
       if (OCD.preview.isMedia(leaf)) {
-        const media = OCD.preview.mediaNode(leaf, { scrolling: true, thumbWidth: 640 });
+        const media = OCD.preview.mediaNode(leaf, { poster: modelPoster(leaf), scrolling: true, thumbWidth: 640 });
         if (leaf.type === 'video') {
           // no controls in the tile: they would take the click that opens the large view; the film plays silently under the pointer
           media.removeAttribute('controls');
@@ -2060,6 +2075,74 @@
       return box;
     }
 
+    // A bundled example is only shown before the first run of the 3D studio.
+    // It never enters the ledger, the download list or a provider request.
+    function studioExample() {
+      const root = 'nodes/runway-studio/';
+      const box = el('article', { class: 'nv-appout nv-studio' });
+      const still = el('img', { class: 'nv-studio-shot', alt: '' });
+      const movie = el('video', { class: 'nv-studio-shot hidden', src: root + 'loop.mp4', preload: 'none',
+        playsinline: true, loop: true, muted: true, controls: true, 'aria-label': T('nodes.app.studio.play') });
+      const play = el('button', { class: 'nv-btn nv-btn-sm', type: 'button' }, icon('play', 13), T('nodes.app.studio.play'));
+      const strip = el('div', { class: 'nv-studio-strip' });
+      const shots = ['hero', 'front', 'left', 'back', 'right', 'top'];
+      const buttons = shots.map((angle, index) => {
+        const label = T('nodes.option.' + angle);
+        const button = el('button', { class: 'nv-studio-angle', type: 'button', title: label, 'aria-label': label },
+          el('img', { src: root + index + '.webp', alt: '' }));
+        button.addEventListener('click', () => show(index));
+        strip.append(button);
+        return button;
+      });
+      function show(index) {
+        const playing = index === -1;
+        buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+        play.setAttribute('aria-pressed', String(playing));
+        movie.classList.toggle('hidden', !playing);
+        still.classList.toggle('hidden', playing);
+        if (playing) {
+          movie.muted = true;
+          movie.play().catch(() => { /* native controls remain available */ });
+        } else {
+          movie.pause();
+          still.src = root + index + '.webp';
+          still.alt = buttons[index].title;
+        }
+      }
+      play.addEventListener('click', () => show(-1));
+      show(0);
+      box.append(el('header', { class: 'nv-appout-head' },
+        el('h3', { class: 'nv-appout-title', text: T('nodes.app.studio.example') }), play),
+        el('div', { class: 'nv-studio-stage' }, still, movie), strip,
+        el('p', { class: 'nv-hint', text: T('nodes.app.studio.caption') }));
+      return box;
+    }
+
+    function isStudio() {
+      const types = new Set(s.workflow.graph.nodes.map(node => node.type));
+      return ['runway.mesh', 'image.camera_3d', 'video.orbit_3d'].every(type => types.has(type));
+    }
+
+    function studioSetup() {
+      const box = s?.refs?.studio;
+      if (!box) return;
+      box.textContent = '';
+      if (reg.types.get('runway.mesh')?.available !== 'RUNWAYML_API_SECRET is not set') return;
+      const access = global.OCAccess?.me?.();
+      if ((access?.active && !access.isAdmin) || !global.openSettingsModal) {
+        box.append(T('nodes.app.studio.admin'));
+        return;
+      }
+      const button = el('button', { type: 'button', class: 'nv-btn nv-btn-sm', text: T('nodes.app.studio.setup') });
+      button.addEventListener('click', async () => {
+        await global.openSettingsModal('services');
+        const key = document.getElementById('settingsInput-RUNWAYML_API_SECRET');
+        key?.scrollIntoView({ block: 'center' });
+        key?.focus({ preventScroll: true });
+      });
+      box.append(el('span', { text: T('nodes.app.studio.missing') }), button);
+    }
+
     function renderResults() {
       if (!s || !s.refs) return;
       const { outputsBox, resultsHead } = s.refs;
@@ -2074,6 +2157,11 @@
       resultsHead.textContent = '';
       resultsHead.append(el('h2', { class: 'nv-appresults-title', text: T('nodes.app.results') }));
       const headTools = el('div', { class: 'nv-appresults-tools' });
+      if (s.refs.studio && !s.run.active && !s.run.runId && !app.outputs.some(entry => outputValue(entry.node))) {
+        outputsBox.classList.remove('is-gallery');
+        outputsBox.append(studioExample());
+        return;
+      }
       headTools.append(viewToggle(view));
       resultsHead.append(headTools);
       let any = false;
@@ -2119,7 +2207,7 @@
         if (leaves.length > 1) tools.append(el('span', { class: 'nv-badge is-batch', text: T('nodes.app.batchCount', { count: leaves.length }) }));
         const send = el('button', { type: 'button', class: 'nv-btn nv-btn-sm' }, icon('send', 13), el('span', { text: T('nodes.send.button') }));
         send.addEventListener('click', () => OCD.assetPicker.sendToChat({ workflowId: s.id, nodeId: entry.node }));
-        if (!found.projected) tools.append(send);
+        if (!found.projected && leaves.some(leaf => leaf.type !== 'model3d')) tools.append(send);
         head.append(tools);
         card.append(head);
         if (meta) card.append(el('div', { class: 'nv-appout-meta', text: T('nodes.app.resultFrom', { info: meta }) }));
@@ -2181,6 +2269,7 @@
     // A fresh registry (availability changed): the form is kept as it is, later reads use the new definitions.
     function setRegistry(registry) {
       if (registry) reg = registry;
+      if (s?.refs?.studio) { studioSetup(); refreshPlan(0); }
     }
 
     return { open, close, showError, relabel, setRegistry };

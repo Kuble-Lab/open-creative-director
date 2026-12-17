@@ -56,6 +56,7 @@ const EXPECTED = [
   'photo-to-3d',
   'replace-people-in-video',
   'rough-cut-subtitles',
+  'runway-3d-studio',
   'series-shots',
   'sketch-illustration',
   'social-clips',
@@ -98,6 +99,8 @@ function requirementsOf(type) {
   else if (type === 'event_video.music') keys.push('elevenlabs');
   else if (type === 'event_video.render') keys.push('rendernode');
   else if (['audio.tts', 'audio.music', 'audio.music_plan', 'audio.lyrics_timing'].includes(type)) keys.push('elevenlabs');
+  else if (type === 'runway.mesh') keys.push('runway');
+  else if (type === 'video.orbit_3d') keys.push('ffmpeg');
   else if (type.startsWith('fal.')) keys.push('fal');
   // the advertising spot: the planner is a language model, the instrumental music is ElevenLabs, the end card draws on a render node
   else if (type === 'ad.plan') keys.push('openrouter');
@@ -932,7 +935,7 @@ async function main() {
         const explainerVideo = ['explainer-video', 'explainer-video-presenter', 'explainer-video-topic', 'typography-video', 'typography-video-text', 'motion-video-storyboard'].includes(id);
         // the event video (WP53) is partial too: its uploads are lists, so the gallery counts each priced node once (an analysis, the music at
         // its longest, one AI clip, one depth map: from 0.53 USD); the planner and the voice depend on the material, the description names the real prices
-        assert.equal(cost.kind, FREE.includes(id) ? 'free' : id === 'photo-to-3d' || id === 'video-cutout-overlay' || id === 'replace-people-in-video' ? 'estimate' : explainerVideo || id === 'event-video' ? 'partial' : 'unknown', `${id}: the shipped nodes have no price table`);
+        assert.equal(cost.kind, FREE.includes(id) ? 'free' : id === 'photo-to-3d' || id === 'runway-3d-studio' || id === 'video-cutout-overlay' || id === 'replace-people-in-video' ? 'estimate' : explainerVideo || id === 'event-video' ? 'partial' : 'unknown', `${id}: the shipped nodes have no price table`);
         // the typography videos are 90 s long, so is their music (90 s at 0.20 USD a minute); the motion video with storyboard is 45 s (0.15)
         if (explainerVideo) assert.equal(cost.usd, id.startsWith('typography-') ? 0.3 : id === 'motion-video-storyboard' ? 0.15 : 0.4, `${id}: only the music is known beforehand`);
         assert.equal(cost.paidNodes > 0, !FREE.includes(id));
@@ -940,6 +943,7 @@ async function main() {
         if (FREE.includes(id)) assert.deepEqual(cost.providers, [], `${id}: nothing is billed`);
       }
       // photo to 3D: background removal (Bria, $0.018) + Tripo H3.1 with the standard texture ($0.30), one number in the gallery
+      assert.deepEqual(summary['runway-3d-studio'].cost, { kind: 'estimate', usd: 0.30, credits: 0, paidNodes: 1, providers: ['runway'] });
       assert.deepEqual(summary['photo-to-3d'].cost, { kind: 'estimate', usd: 0.318, credits: 0, paidNodes: 2, providers: ['fal'] });
       assert.deepEqual(summary['video-cutout-overlay'].cost, { kind: 'estimate', usd: 0.095, credits: 0, paidNodes: 1, providers: ['fal'] });
       assert.deepEqual(summary['photo-to-3d'].flow.map((step) => step.map((entry) => entry.type)), [['input.image'], ['fal.remove_background'], ['fal.image_to_3d'], ['output.result']]);

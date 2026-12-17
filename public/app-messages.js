@@ -349,6 +349,7 @@ const COST_TYPE_KEYS = {
   juice: 'costs.juice',
   openai: 'costs.openai',
   vivix: 'costs.vivix',
+  runway: 'costs.runway',
   higgsfield: 'costs.higgsfield',
   speech: 'costs.speech',
   music: 'costs.music'

@@ -15,9 +15,8 @@
   const ui = OCD.ui;
   const { el } = ui;
 
-  // Nodes are all shown (there are fewer than this); the Higgsfield models have a list of their own. In their own chip
+  // Show the entire registry, including nodes added later. The Higgsfield models have a list of their own. In their own chip
   // there is room for more of them, because that chip is the way to browse them.
-  const MAX_NODES = 150;
   const MAX_MODELS = 30;
   const MAX_MODELS_IN_CHIP = 90;
   const MODEL_CATEGORY = 'higgsfield';
@@ -93,7 +92,6 @@
         query: state.query,
         category: state.category,
         filter: state.filter,
-        limit: MAX_NODES,
         modelLimit: state.category === MODEL_CATEGORY ? MAX_MODELS_IN_CHIP : MAX_MODELS
       });
     }

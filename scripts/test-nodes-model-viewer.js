@@ -125,7 +125,7 @@ function makeDocument() {
     activeElement: null,
     baseURI: 'http://localhost:3000/app/',
     listeners: {},
-    createElement: (tag) => new FakeNode(tag),
+    createElement: (tag) => tag === 'canvas' ? { getContext: () => ({ getExtension: () => null }) } : new FakeNode(tag),
     createElementNS: (_ns, tag) => new FakeNode(tag),
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
     querySelectorAll: () => [],
@@ -221,7 +221,7 @@ function testVendor() {
   assert.ok(!/['"`]\/vendor\//.test(preview));
   assert.ok(!/\bar:|'ar'|"ar"|ar-modes|ar-scale/.test(preview), 'no augmented reality');
   // a finger on the model never traps the page: where the page scrolls (app view) or the model is large, a vertical swipe stays with the page
-  assert.match(read('public/nodes/app-mode.js'), /mediaNode\(leaf, \{ scrolling: true \}\)/);
+  assert.match(read('public/nodes/app-mode.js'), /mediaNode\(leaf, \{ poster: modelPoster\(leaf\), scrolling: true \}\)/);
   const css = read('public/nodes/nodes.css');
   assert.match(css, /\.nv-model\.is-large,\s*\.nv-appleaf-frame \.nv-model\s*\{[^}]*touch-action:\s*pan-y/);
   assert.match(css, /\.nv-model\s*\{[^}]*touch-action:\s*none/, 'the card on the canvas keeps none');
@@ -249,6 +249,15 @@ function testVendor() {
 /* ---------- the 3D view ---------- */
 
 async function testPreview() {
+  {
+    const { document, OCD } = loadPage('de');
+    const create = document.createElement;
+    document.createElement = tag => tag === 'canvas' ? { getContext: () => null } : create(tag);
+    const view = OCD.preview.mediaNode(glb('mod-1'), { poster: png('img-1') });
+    assert.equal(view.find(node => node.tagName === 'MODEL-VIEWER').length, 0);
+    assert.equal(view.find(node => node.tagName === 'IMG')[0].getAttribute('src'), 'assets/sess-1/img-1.png');
+    assert.equal(document.head.children.length, 0, 'no viewer module without WebGL2');
+  }
   for (const lang of ['de', 'en', 'es']) {
     const page = loadPage(lang);
     const { OCD, document, customElements } = page;
