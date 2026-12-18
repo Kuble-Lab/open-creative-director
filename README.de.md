@@ -12,6 +12,7 @@ Inspiriert vom Higgsfield-«Supercomputer»-Konzept — neu gebaut als offene, l
 
 ## Features
 
+- **Live-Regie** im Workflow-Assistenten. Wähle Gemini Live Duplex 1 oder Gemini Live 1, sprich während der Recherche weiter und hinterlege Feedback zum aktuellen Clip. Die Bildschirmfreigabe ist optional. [Einrichtung und Datenschutz](docs/live-director.md#deutsch)
 - **Produktion per Chat** — der Director stellt die richtigen Fragen und generiert dann. Tool-Calling, Live-Streaming, Kostentransparenz pro Generierung.
 - **Bilder** — GPT-Image-2-Generierung und -Bearbeitung, Referenzbilder, SVG-Rasterung.
 - **Bild-Sperren abfangen (WP52b)** — Bild-Nodes versuchen ein gesperrtes Bild erneut: gleicher Prompt, entschärfte Szene und ein konfigurierbares Ersatzmodell mit Referenzbildern. Die anderen Listenbilder werden fertig und bleiben im Cache; der nächste Lauf erzeugt nur fehlende Bilder neu. Versuche und verwendete Modelle werden protokolliert und mit der üblichen Budgetprüfung abgerechnet.

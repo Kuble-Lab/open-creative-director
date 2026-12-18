@@ -354,6 +354,7 @@
     let open = false;
     let nextId = 1;
     let budget = null;
+    let live = null;
     let chosenModel = ''; // the model picked in the panel since the page loaded
 
     const access = () => (typeof window !== 'undefined' ? window.OCAccess : null);
@@ -382,10 +383,12 @@
     /* ----- frame ----- */
 
     function build() {
+      live?.clear();
+      live = null;
       host.textContent = '';
       for (const key of Object.keys(view)) delete view[key];
       shown.clear();
-      const title = el('h2', { class: 'nv-asst-title' }, icon('sparkle', 16), el('span', { text: T('nodes.assistant.title') }));
+      const title = el('h2', { class: 'nv-asst-title' }, icon('assistant', 18), el('span', { text: T('nodes.assistant.title') }));
       const fresh = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-asst-new', title: T('nodes.assistant.newTitle') }, icon('refresh', 13), el('span', { class: 'nv-btn-text', text: T('nodes.assistant.new') }));
       fresh.setAttribute('aria-label', T('nodes.assistant.newTitle'));
       fresh.addEventListener('click', startOver);
@@ -402,7 +405,19 @@
       const modelSelect = el('select', { class: 'nv-input nv-select nv-asst-model-select', 'aria-label': T('nodes.assistant.modelLabel'), title: T('nodes.assistant.modelTitle') });
       const modelRow = el('div', { class: 'nv-asst-modelrow hidden' }, el('span', { class: 'nv-asst-model-label', text: T('nodes.assistant.model') }), modelSelect);
       const foot = el('footer', { class: 'nv-asst-foot' }, modelRow, form, hint);
-      host.append(head, budgetLine, list, foot);
+      host.append(head, budgetLine);
+      if (OCD.livePanel && !restricted()) {
+        live = OCD.livePanel.createPanel({ ...deps, insertLiveNodes }, text => {
+          const draft = [input.value, text].filter(Boolean).join('\n');
+          if (draft.length > LIMITS.question) return false;
+          input.value = draft;
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+          return true;
+        });
+        host.append(live.root);
+      }
+      host.append(list, foot);
       Object.assign(view, { head, fresh, close, budgetLine, list, input, send, form, hint, modelRow, modelSelect });
       modelSelect.addEventListener('change', () => {
         const wanted = modelSelect.value;
@@ -462,6 +477,10 @@
     function paintSend() {
       const current = thread();
       const busy = Boolean(current && current.busy);
+      if (view.fresh) {
+        view.fresh.classList.toggle('hidden', !current?.messages.length);
+        view.fresh.disabled = busy;
+      }
       if (view.send) view.send.disabled = busy || !view.input.value.trim();
       if (view.input) view.input.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
@@ -550,16 +569,18 @@
       view.input.value = current.draft || '';
       autosize();
       paintSend();
-      scrollDown();
+      if (current.messages.length) scrollDown();
+      else view.list.scrollTop = 0;
     }
 
     function emptyState() {
       const box = el('div', { class: 'nv-asst-empty' });
-      box.append(el('div', { class: 'nv-asst-mark' }, icon('sparkle', 22)), el('p', { class: 'nv-asst-intro', text: T('nodes.assistant.intro') }), el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.introSafe') }));
+      box.append(el('h3', { class: 'nv-asst-text-title' }, icon('llm', 16), el('span', { text: T('nodes.assistant.textTitle') })), el('p', { class: 'nv-asst-intro', text: T('nodes.assistant.intro') }), el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.introSafe') }));
       if (restricted()) box.append(el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.budgetNote') }));
       const list = el('div', { class: 'nv-asst-suggest' }, el('span', { class: 'nv-asst-suggest-title', text: T('nodes.assistant.suggestTitle') }));
+      const group = deps.getGraph()?.nodes?.length ? 'suggest' : 'first';
       for (const index of [1, 2, 3]) {
-        const text = T(`nodes.assistant.suggest.${index}`);
+        const text = T(`nodes.assistant.${group}.${index}`);
         const chip = el('button', { type: 'button', class: 'nv-asst-chip', text });
         chip.addEventListener('click', () => ask(text));
         list.append(chip);
@@ -952,6 +973,7 @@
       const index = current.messages.indexOf(pending);
       if (index < 0) return; // the conversation was cleared meanwhile
       if (problem) message = errorMessage(problem);
+      if (current.id === deps.getWorkflowId()) live?.assistantResult(message);
       message.id = pending.id;
       current.messages[index] = message;
       if (deps.getWorkflowId() === current.id) {
@@ -976,7 +998,7 @@
     }
 
     // The answer of the server -> the message; an insert proposal is applied right here (one step in the history).
-    function answerMessage(current, answer, adopted = false) {
+    function answerMessage(current, answer, adopted = false, liveInsertion = false) {
       const reg = deps.getReg();
       const mentions = (Array.isArray(answer.mentions) ? answer.mentions : []).filter((type, index, all) => typeof type === 'string' && reg && reg.types.has(type) && all.indexOf(type) === index);
       const message = { role: 'assistant', workflowId: current.id, text: String(answer.answer || ''), mentions, notes: [], meta: [], modelLine: '', adjusted: [] };
@@ -999,14 +1021,14 @@
       }
       if (answer.insert) {
         if (answer.edit && !adopted) message.notes.push({ kind: 'warn', text: T('nodes.assistant.notInsertedEdit') });
-        else applyInsert(current, answer, message);
+        else applyInsert(current, answer, message, liveInsertion);
       }
       if (answer.run) message.runCard = { request: answer.run, used: false };
       message.confirmations = (Array.isArray(answer.confirm) ? answer.confirm : []).filter((action) => action && ACTION_TOOLS.includes(action.tool)).map((action) => ({ ...action, state: '', error: '' }));
       return message;
     }
 
-    function applyInsert(current, answer, message) {
+    function applyInsert(current, answer, message, liveInsertion) {
       if (deps.getWorkflowId() !== current.id || !deps.canInsert()) {
         message.notes.push({ kind: 'warn', text: T('nodes.assistant.notInserted') });
         return;
@@ -1044,7 +1066,38 @@
         cost: { state: 'checking' }
       };
       message.adjusted = adjustedLines(answer.adjusted, refNames, T, ui.paramLabel);
-      ui.toast(`${titleOfCard(message.card)}. ${T('nodes.assistant.toastNotStarted')}`);
+      // Live already has a persistent receipt. A second toast would cover its Undo button on phones.
+      if (!liveInsertion) ui.toast(`${titleOfCard(message.card)}. ${T('nodes.assistant.toastNotStarted')}`);
+    }
+
+    // Insert through the regular editor path only when the entire set of links
+    // validates. Undo is bound to this exact change, not the next user edit.
+    function insertLiveNodes(value) {
+      const current = thread();
+      if (!current || current.busy || deps.isRunActive() || !deps.canInsert() || value.revision !== deps.historyRevision()) return null;
+      const built = buildSubgraph(value.insert);
+      const dry = graphLib.insertSubgraph(deps.getGraph(), built.sub, { reg: deps.getReg(), fresh: true });
+      if (built.skipped || dry.error || dry.skippedLinks?.length) return null;
+      const receipt = { insert: value.insert, answer: T('nodes.live.inserted', { count: built.names.length }) };
+      const message = newMessage(answerMessage(current, receipt, false, true));
+      if (!message.card) return null;
+      current.messages.push(message);
+      place(message);
+      paintSend();
+      scrollDown();
+      loadCost(current, message);
+      const card = message.card;
+      return {
+        nodeIds: card.nodeIds, revision: card.revision,
+        undo() {
+          if (deps.getWorkflowId() !== message.workflowId || deps.isRunActive() || cardState(card) !== 'ready') return false;
+          deps.undo();
+          if (cardState(card) !== 'gone') return false;
+          card.undone = true;
+          if (current.messages.includes(message)) place(message);
+          return true;
+        }
+      };
     }
 
     function startOver() {
@@ -1061,13 +1114,19 @@
     function setOpen(next, options = {}) {
       if (next && !deps.getWorkflowId()) next = false;
       const changed = open !== next;
+      if (!next) live?.clear({ keepHistory: true });
       open = next;
       host.classList.toggle('is-open', open);
       if (open) {
         if (changed) paintAll();
+        if (changed || (options.voiceControls && !live?.running())) live?.show();
         paintBudget();
         paintModels();
-        if (options.focus !== false) view.input.focus({ preventScroll: true });
+        if (options.focus !== false) {
+          // Keep the software keyboard from covering the voice controls on a phone.
+          if (live && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px), (pointer: coarse)').matches) live.focus();
+          else view.input.focus({ preventScroll: true });
+        }
       }
       if (changed && deps.onToggle) deps.onToggle(open, options);
     }
@@ -1075,19 +1134,24 @@
     function relabel() {
       build();
       paintAll();
+      if (open) live?.show();
     }
 
     // Another workflow is open (or none): the panel shows that conversation.
     function workflowChanged() {
+      live?.clear();
       if (!deps.getWorkflowId()) {
         if (open) setOpen(false);
         return;
       }
-      if (open) paintAll();
+      if (open) {
+        paintAll();
+        live?.show();
+      }
     }
 
-    for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, () => {
-      if (open) repaintCards();
+    for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, payload => {
+      if (open) { live?.refresh(event === 'sse' ? payload : null); repaintCards(); }
     });
 
     build();
@@ -1097,6 +1161,10 @@
       close: (options) => setOpen(false, options),
       toggle: (options) => setOpen(!open, options),
       isOpen: () => open,
+      isLive: () => Boolean(live?.running()),
+      stopLive: () => live?.clear(),
+      refreshLive: () => { if (open) live?.checkKey(); },
+      stopScreen: () => live?.stopScreen(),
       relabel,
       workflowChanged,
       ask,

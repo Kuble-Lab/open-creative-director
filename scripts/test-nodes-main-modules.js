@@ -29,7 +29,8 @@ async function testBoot(readyState) {
   document.querySelector = () => null;
   window.location = { hash: '', pathname: '/editor', search: '', origin: 'https://example.test' };
   window.innerWidth = 1600;
-  window.addEventListener = () => {};
+  const browserEvents = new Map();
+  window.addEventListener = (name, handler) => browserEvents.set(name, handler);
   const storage = new Map();
   window.sessionStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
   const replaced = [];
@@ -114,6 +115,36 @@ async function testBoot(readyState) {
   assert.equal(replaced.length, 1);
   OCD.editor.navigate('other workflow');
   assert.equal(window.location.hash, '#w=other%20workflow');
+
+  // The empty chat explicitly offers creation only if this browser has no last workflow.
+  window.localStorage = { getItem: key => storage.get(key) || null };
+  const empty = new FakeNode('div');
+  browserEvents.get('oc:empty-chat')({ detail: empty });
+  const entry = empty.querySelector('.workflow-assistant-entry');
+  assert.equal(entry.textContent, 'Start a new workflow with the assistant');
+  let creations = 0;
+  runtime.workflowList.setData = noop;
+  OCD.api.createWorkflow = async ({ name }) => {
+    creations++;
+    return { workflow: { name, id: 'fresh' } };
+  };
+  window.location.hash = '#s=origin';
+  entry.fire('click');
+  entry.fire('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(creations, 1, 'double click only creates one workflow');
+  assert.equal(window.location.hash, '#w=fresh&assistant=1');
+  assert.equal(runtime.parseHash().assistant, true);
+  assert.equal(storage.get('ocd-nodes-return'), '#s=origin');
+  storage.set('ocd-nodes-last', 'last workflow');
+  OCD.bus.emit('workflow:open');
+  assert.equal(entry.textContent, 'Open workflow assistant');
+  window.location.hash = '#s=again';
+  entry.fire('click');
+  assert.equal(window.location.hash, '#w=last%20workflow&assistant=1');
+  assert.equal(runtime.parseHash().id, 'last workflow');
+  assert.equal(creations, 1);
+  assert.equal(storage.get('ocd-nodes-return'), '#s=again');
 }
 
 (async () => {

@@ -344,8 +344,9 @@
       }
       setInspector(!state.inspectorOpen);
     });
-    const assistantBtn = tbtn('sparkle', 'nodes.assistant.buttonTitle', { className: 'nv-btn nv-assistant-btn hidden', text: 'nodes.assistant.button' });
+    const assistantBtn = tbtn('assistant', 'nodes.assistant.buttonTitle', { className: 'nv-btn nv-assistant-btn hidden', text: 'nodes.assistant.button' });
     assistantBtn.setAttribute('aria-pressed', 'false');
+    assistantBtn.setAttribute('aria-controls', 'workflow-assistant');
     assistantBtn.addEventListener('click', () => runtime.assistant && runtime.assistant.toggle());
     const topbar = el(
       'header',
@@ -391,7 +392,10 @@
     emptyTemplate.addEventListener('click', openTemplateDialog);
     const empty = el('div', { class: 'nv-empty' }, el('div', { class: 'nv-empty-mark' }, ui.icon('workflow', 26)), emptyTitle, emptyBody, el('div', { class: 'nv-empty-actions' }, emptyButton, emptyTemplate));
     // An open workflow without nodes: a quiet start in the middle (it lets drops, drags and shortcuts through).
-    const startTemplate = el('button', { type: 'button', class: 'nv-btn nv-btn-primary nv-start-button' }, ui.icon('template', 15), el('span', { text: ui.T('nodes.start.template'), dataset: { tText: 'nodes.start.template' } }));
+    const startAssistant = el('button', { type: 'button', class: 'nv-btn nv-btn-primary nv-start-button nv-start-assistant', 'aria-controls': 'workflow-assistant' },
+      ui.icon('assistant', 18), el('span', { text: ui.T('nodes.start.assistant'), dataset: { tText: 'nodes.start.assistant' } }));
+    startAssistant.addEventListener('click', () => runtime.assistant?.open());
+    const startTemplate = el('button', { type: 'button', class: 'nv-btn nv-start-button' }, ui.icon('template', 15), el('span', { text: ui.T('nodes.start.template'), dataset: { tText: 'nodes.start.template' } }));
     startTemplate.addEventListener('click', () => openTemplateDialog({ primary: 'insert' }));
     const startAdd = el('button', { type: 'button', class: 'nv-btn nv-start-button' }, ui.icon('plus', 15), el('span', { text: ui.T('nodes.start.addNode'), dataset: { tText: 'nodes.start.addNode' } }));
     startAdd.addEventListener('click', () => openPalette({ world: viewCenter() }));
@@ -403,20 +407,23 @@
         { class: 'nv-start-card' },
         el('h3', { class: 'nv-start-title', text: ui.T('nodes.start.title'), dataset: { tText: 'nodes.start.title' } }),
         el('p', { class: 'nv-start-body', text: ui.T('nodes.start.body'), dataset: { tText: 'nodes.start.body' } }),
-        el('div', { class: 'nv-start-actions' }, startTemplate, startAdd),
+        el('div', { class: 'nv-start-actions' }, startAssistant, startTemplate, startAdd),
         el('p', { class: 'nv-start-hint', text: ui.T('nodes.start.hint'), dataset: { tText: 'nodes.start.hint' } })
       )
     );
     const loading = el('div', { class: 'nv-loading', 'aria-hidden': 'true' }, el('div', { class: 'nv-spinner' }));
-    const stage = el('section', { class: 'nv-stage is-empty' }, canvasHost, toolbar, minimap, start, empty, loading, banner);
+    const livePrompt = el('div', { class: 'nv-live-example' }, ui.icon('audio', 24),
+      el('span', { text: ui.T('nodes.live.example'), dataset: { tText: 'nodes.live.example' } }));
+    const stage = el('section', { class: 'nv-stage is-empty' }, canvasHost, toolbar, minimap, start, livePrompt, empty, loading, banner);
     const inspectorHost = el('aside', { class: 'nv-inspector', 'aria-label': ui.T('nodes.inspector.label') });
     const inspectorScroll = el('div', { class: 'nv-insp-scroll' });
     inspectorHost.append(inspectorScroll);
-    const assistantHost = el('aside', { class: 'nv-assistant', 'aria-label': ui.T('nodes.assistant.label') });
+    const assistantHost = el('aside', { id: 'workflow-assistant', class: 'nv-assistant', 'aria-label': ui.T('nodes.assistant.label') });
     const body = el('div', { class: 'nv-body' }, drawer, stage, inspectorHost, assistantHost);
     const appViewEl = el('section', { class: 'nv-appview hidden', 'aria-label': ui.T('nodes.app.section') });
     const overlays = el('div', { class: 'nv-overlays' });
-    rootEl.append(topbar, body, appViewEl, overlays);
+    const activityHost = el('section', { class: 'nv-live-work hidden', 'aria-label': ui.T('nodes.live.activity') });
+    rootEl.append(topbar, activityHost, body, appViewEl, overlays);
     ui.setRoot(overlays);
     return {
       root: rootEl,
@@ -440,6 +447,7 @@
       inspectorHost,
       inspectorScroll,
       assistantHost,
+      activityHost,
       assistantBtn,
       overlays,
       name,
@@ -467,6 +475,7 @@
     for (const node of runtime.dom.root.querySelectorAll('[data-t-text]')) node.textContent = ui.T(node.dataset.tText);
     runtime.dom.name.placeholder = ui.T('nodes.workflow.name');
     runtime.dom.name.setAttribute('aria-label', ui.T('nodes.workflow.name'));
+    runtime.dom.activityHost.setAttribute('aria-label', ui.T('nodes.live.activity'));
     runtime.dom.assistantHost.setAttribute('aria-label', ui.T('nodes.assistant.label'));
     if (runtime.assistant) runtime.assistant.relabel();
     if (global.OCShell) global.OCShell.refresh();

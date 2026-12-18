@@ -372,9 +372,11 @@ async function saveSetting(name, value, row, input) {
     });
     state.settings = Array.isArray(data.keys) ? data.keys : [];
     input.value = '';
+    const returnToAssistant = input.isConnected && input.dataset.returnToAssistant === 'true' && currentSettingsTab() === 'services';
     resetSettingsDelete();
     renderSettings();
     showSettingsFeedback(t('settings.saved', { name }));
+    if (returnToAssistant) closeSettingsModal();
     refreshRuntimeConfigStatus().catch(() => {});
   } catch (err) {
     showSettingsFeedback(t('settings.saveFailed', { error: err.message }), { error: true });
@@ -823,7 +825,8 @@ async function loadSettingsAccess() {
   }
 }
 
-async function openSettingsModal(tab) {
+async function openSettingsModal(tab, focusKey) {
+  window.dispatchEvent(new Event('oc:settings-opening'));
   resetSettingsDelete();
   resetAdminDelete();
   resetUserDelete();
@@ -845,7 +848,19 @@ async function openSettingsModal(tab) {
   if (available) {
     selectSettingsTab(typeof tab === 'string' ? tab : currentSettingsTab());
     OCTeams.load();
+    if (focusKey === 'GEMINI_API_KEY' && !el.settingsModal.classList.contains('hidden')) {
+      const field = document.getElementById(`settingsInput-${focusKey}`);
+      if (!field) return false;
+      // Only the dedicated shortcut returns to the assistant. Regular key edits stay in Settings.
+      field.dataset.returnToAssistant = 'true';
+      const row = field.closest('.settings-row');
+      row.querySelector('.settings-actions button').textContent = t('settings.saveReturn');
+      row.querySelector('.settings-key-help').textContent = t('settings.voiceSetup');
+      row.scrollIntoView({ block: 'center' });
+      field.focus({ preventScroll: true });
+    }
   }
+  return available;
 }
 
 // The settings are three groups (services, people, rendering). A group without a visible section has no tab.
@@ -885,6 +900,7 @@ function closeSettingsModal() {
   resetChatGPTDisconnect();
   showSettingsFeedback('');
   el.settingsModal.classList.add('hidden');
+  window.dispatchEvent(new Event('oc:settings-closed'));
 }
 
 /* ---------- user management (only with AUTH_WHOAMI_URL; see public/access-client.js) ---------- */

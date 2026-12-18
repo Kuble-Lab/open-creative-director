@@ -92,6 +92,7 @@
     const run = runtime.runController;
     const titleOf = (id) => run.inspectorApi.titleOf(id);
     OCD.timelineUi.open({
+      assistant: runtime.assistant,
       workflowId: state.workflow.id,
       nodeId,
       workflowName: () => (state.workflow && state.workflow.name) || '',
@@ -114,6 +115,39 @@
       startRun: (request) => run.startRun(request),
       refreshPlan: () => run.refreshPlan()
     });
+  }
+
+  // The chat and node editor share one shortcut. Its label states when a new workflow
+  // will be created. Returning to the chat keeps the button tied to the latest workflow.
+  let chatEntry;
+  function chatAssistantButton() {
+    if (!chatEntry) {
+      const button = ui.el('button', { type: 'button', class: 'workflow-assistant-entry' });
+      const label = ui.el('span');
+      button.append(ui.icon('assistant', 18), label);
+      function refresh() {
+        const id = lsGet(LS_LAST) || '';
+        button.dataset.workflow = id;
+        label.textContent = ui.T(id ? 'nodes.assistant.openLast' : 'nodes.assistant.createNew');
+      }
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        rememberReturnHash(global.location.hash);
+        if (button.dataset.workflow) return navigate(button.dataset.workflow, { assistant: true });
+        button.disabled = true;
+        try {
+          await createWorkflow({ withAssistant: true });
+        } catch (error) {
+          global.setStatus?.(ui.T('nodes.toast.createFailed', { error: error.message }));
+        } finally {
+          button.disabled = false;
+        }
+      });
+      bus.on('workflow:open', refresh);
+      chatEntry = { button, refresh };
+    }
+    chatEntry.refresh();
+    return chatEntry.button;
   }
 
   /* ---------- boot ---------- */
@@ -303,9 +337,46 @@
     });
 
     runtime.runController.attach();
+    const liveCards = new Set();
     runtime.assistant = OCD.assistant.createAssistant({
       OCD,
       host: runtime.dom.assistantHost,
+      activityHost: runtime.dom.activityHost,
+      blockLiveInsert: () => Boolean(state.conflict || state.saveState === 'offline' || !state.active || dialogOpen()),
+      pickLiveFile(id) {
+        const node = graphLib.getNode(state.graph, id);
+        if (!['input.document', 'input.image', 'input.video', 'input.audio'].includes(node?.type)) return;
+        const card = runtime.canvas.getCard(id)?.el;
+        const input = card?.querySelector('.nv-asset .nv-file-input');
+        const zone = card?.querySelector('.nv-asset .nv-asset-drop');
+        if (input && zone && !input.disabled && !zone.disabled && !card.querySelector('.nv-asset.is-busy')) zone.click();
+      },
+      markLiveNodes(ids) {
+        for (const element of liveCards) element.classList.remove('nv-live-target');
+        liveCards.clear();
+        for (const id of ids) {
+          const element = runtime.canvas.getCard(id)?.el;
+          if (element) {
+            liveCards.add(element);
+            element.classList.add('nv-live-target');
+          }
+        }
+      },
+      showLiveNodes(ids) {
+        const workflow = state.workflow;
+        runtime.whenLayoutSettled(() => {
+          if (!workflow || state.workflow !== workflow || !state.active) return;
+          const size = runtime.canvas.containerSize();
+          const rect = graphLib.boundsOf(state.graph, runtime.canvas.getSizes(), { nodes: ids });
+          if (!rect || size.width < 80 || size.height < 80) return;
+          // Frame the affected nodes without selecting them or changing the user's selection.
+          // The canvas toolbar sits over the lower left corner, where an upload
+          // input normally appears. Leave the picker fully exposed on small screens.
+          const toolbar = runtime.dom.toolbar?.offsetHeight || 0;
+          const availableHeight = Math.max(80, size.height - (toolbar ? toolbar + 12 : 0));
+          runtime.canvas.setViewport(graphLib.fitViewport(rect, size.width, availableHeight, { padding: 24 }));
+        });
+      },
       help: nodeHelp,
       getWorkflowId: () => (state.workflow ? state.workflow.id : null),
       getGraph: () => state.graph,
@@ -322,14 +393,27 @@
       adoptServerEdit: (edit, id) => runtime.adoptServerEdit(edit, id),
       startRun: (request) => runtime.runController.startRun(request),
       isRunActive: () => Boolean(runtime.runController.getRunState().active),
+      getRun: () => runtime.runController.getRunState(),
+      getResearch: (id) => {
+        const plan = runtime.runController.getPlan()?.nodes?.[id];
+        const variant = OCD.run.selectedVariant(state.results, id);
+        if (!variant || state.dirtyContent || state.conflict || !plan || ['invalid', 'stale', 'forced'].includes(plan.status)) return null;
+        return { notes: variant.notes?.value, sources: variant.sources?.value,
+          entryId: OCD.run.variantInfo(state.results, id)?.entryId };
+      },
       plan: () => api.plan(state.workflow.id, { mode: 'all', force: false }),
       showNodes,
       getLang: currentLang,
       onToggle: setAssistantOpen,
+      canConfigureGemini: () => !global.OCAccess?.isActive() || Boolean(global.OCAccess.me()?.isAdmin),
+      configureGemini: () => global.openSettingsModal('services', 'GEMINI_API_KEY'),
       // the language models of the chat (app.js), and the choice of this person in this browser (lsGet / lsSet guard the storage)
       getModelChoices: () => (global.OCBrain ? global.OCBrain.choices() : null),
       modelStore: { read: () => lsGet(LS_ASSISTANT_MODEL) || '', write: (model) => lsSet(LS_ASSISTANT_MODEL, model) }
     });
+    global.addEventListener('oc:empty-chat', event => event.detail.append(chatAssistantButton()));
+    global.addEventListener('oc:settings-opening', () => runtime.assistant.stopScreen());
+    global.addEventListener('oc:settings-closed', () => runtime.assistant.refreshLive());
     bus.on('workflow:open', () => runtime.assistant.workflowChanged());
     bus.on('workflow:close', () => runtime.assistant.workflowChanged());
     ui.onModelChange(onModelCapabilities);
@@ -385,6 +469,9 @@
       if (document.visibilityState === 'visible') recheckPlan();
     });
     global.addEventListener('focus', recheckPlan);
+    global.matchMedia?.('(max-width: 700px)').addEventListener?.('change', event => {
+      if (event.matches && state.active && state.workflow && !state.graph.nodes.length) runtime.makeRoomForFit();
+    });
     global.addEventListener('resize', () => runtime.canvas && runtime.canvas.relayout());
     global.addEventListener('hashchange', route);
 

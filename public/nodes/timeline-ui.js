@@ -93,9 +93,12 @@
     const gate = el('label', { class: 'nv-tl-gate', title: T('nodes.timeline.gateHint') }, gateSwitch, el('span', { text: T('nodes.timeline.gate') }));
     const renderBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-primary nv-tl-render' });
     const closeBtn = el('button', { type: 'button', class: 'nv-btn nv-btn-icon nv-tl-close', title: T('nodes.common.close'), 'aria-label': T('nodes.common.close') }, icon('x', 16));
+    const stopLive = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-live-end', text: T('nodes.live.stopTimeline') });
+    stopLive.classList.toggle('hidden', !deps.assistant?.isLive?.());
+    stopLive.addEventListener('click', () => deps.assistant?.stopLive());
     const top = el('header', { class: 'nv-tl-top' },
       el('div', { class: 'nv-tl-title' }, icon('video', 16), name), progress, countsEl,
-      el('div', { class: 'nv-tl-top-actions' }, batchBtn, reapplyBtn, approveKindBtn, gate, renderBtn, closeBtn));
+      el('div', { class: 'nv-tl-top-actions' }, stopLive, batchBtn, reapplyBtn, approveKindBtn, gate, renderBtn, closeBtn));
 
     const video = el('video', { class: 'nv-tl-video', playsinline: true, preload: 'metadata' });
     const audio = el('audio', { preload: 'auto' });
@@ -948,7 +951,27 @@
       if (previousFocus && previousFocus.isConnected && previousFocus.focus) previousFocus.focus();
     }
 
-    const handle = { nodeId, workflowId, close, onRun, reload: load, refresh: schedulePaint };
+    function liveContext() {
+      const clip = play?.clip || selected();
+      if (!clip || closed) return null;
+      return { node_id: nodeId, clip_key: clip.key, clip: clipTitle(clip), seconds: Math.round(playTime * 100) / 100,
+        start: clip.start, duration: clip.duration, playing: Boolean(play), can_draft: Boolean(clip.feedbackCapability) };
+    }
+
+    function draftFeedback(key, text) {
+      const clip = play?.clip || selected();
+      if (closed || busy || !clip?.feedbackCapability || key !== clip.key) return false;
+      const existing = drafts.get(key);
+      const value = [existing, text].filter(Boolean).join('\n');
+      if (value.length > 8000 || existing?.endsWith(text)) return false;
+      drafts.set(key, value);
+      if (key === selectedKey) paintDetail();
+      ui.toast(T('nodes.live.feedback', { clip: clipTitle(clip) }));
+      return true;
+    }
+
+    const handle = { nodeId, workflowId, close, onRun, reload: load, refresh: schedulePaint,
+      liveContext, draftFeedback, liveEnded: () => stopLive.classList.add('hidden') };
     ui.root().append(root);
     root.focus();
     paintHeader();

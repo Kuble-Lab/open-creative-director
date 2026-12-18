@@ -24,6 +24,7 @@
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }
+    if (options.signal) init.signal = options.signal;
     if (options.keepalive) init.keepalive = true;
     const res = await fetch(rel(path), init);
     if (!res.ok) throw await toError(res);
@@ -171,6 +172,7 @@
     importAsset: (id, sessionId, assetId) => request('POST', `/api/workflows/${enc(id)}/import-asset`, { sessionId, assetId }),
     assets: (id) => request('GET', `/api/workflows/${enc(id)}/assets`),
     // assistant of the node view (WP25): { question, canvas, history, lang } -> { answer, mentions, insert?, ... }
+    startLive: (id, body, signal) => request('POST', `/api/workflows/${enc(id)}/assistant/live`, body, { signal }),
     assistant: (id, body) => request('POST', `/api/workflows/${enc(id)}/assistant`, body),
     assistantAction: (id, actionId) => request('POST', `/api/workflows/${enc(id)}/assistant/actions/${enc(actionId)}`, { lang: withUiLanguage({}).uiLang }),
     discardAssistantAction: (id, actionId) => request('DELETE', `/api/workflows/${enc(id)}/assistant/actions/${enc(actionId)}`),

@@ -110,7 +110,7 @@
 
   function parseHash() {
     const params = new URLSearchParams(global.location.hash.replace(/^#/, ''));
-    if (params.has('w')) return { view: 'editor', id: (params.get('w') || '').trim() };
+    if (params.has('w')) return { view: 'editor', id: (params.get('w') || '').trim(), assistant: params.get('assistant') === '1' };
     if (params.has('app')) return { view: 'app', id: (params.get('app') || '').trim() };
     return null;
   }
@@ -119,8 +119,8 @@
     if (/^#s=/.test(hash || '')) ssSet(SS_RETURN, hash);
   }
 
-  function navigate(id) {
-    const hash = id ? `#w=${encodeURIComponent(id)}` : '#w=';
+  function navigate(id, { assistant = false } = {}) {
+    const hash = id ? `#w=${encodeURIComponent(id)}${assistant ? '&assistant=1' : ''}` : '#w=';
     if (global.location.hash === hash) {
       route();
       return;
@@ -140,6 +140,7 @@
   }
 
   function setActive(active) {
+    if (!active) runtime.assistant?.stopLive?.();
     state.active = active;
     runtime.dom.root.classList.toggle('hidden', !active);
     document.documentElement.classList.toggle('nv-active', active);
@@ -162,6 +163,7 @@
 
   // The Design App view replaces topbar and editor body inside the same layer (#app=<id>).
   function setAppMode(on) {
+    if (on) runtime.assistant?.stopLive?.();
     runtime.dom.root.classList.toggle('is-appview', on);
     runtime.dom.appView.classList.toggle('hidden', !on);
     if (!on && runtime.appView) runtime.appView.close();
@@ -169,6 +171,7 @@
 
   async function route() {
     const target = parseHash();
+    if (state.workflow && target?.id !== state.workflow.id) runtime.assistant?.stopLive?.();
     if (!target || (target.view !== 'editor' && target.view !== 'app')) {
       if (state.active) {
         flushSave({ keepalive: true }).catch(() => {});
@@ -213,6 +216,10 @@
           reconcile();
         }
         runtime.canvas.relayout();
+      }
+      const current = parseHash();
+      if (target.assistant && current?.assistant && current.id === target.id && state.workflow?.id === target.id) {
+        runtime.assistant.open({ voiceControls: true });
       }
     } else {
       await closeWorkflow();
@@ -321,14 +328,13 @@
     runtime.canvas.render(graph, { selection: { nodes: new Set(), notes: new Set(), groups: new Set(), edge: null } });
     const hasViewport = payload.workflow.graph && payload.workflow.graph.viewport && (payload.workflow.graph.viewport.x !== 0 || payload.workflow.graph.viewport.y !== 0 || payload.workflow.graph.viewport.zoom !== 1);
     runtime.dom.stage.classList.remove('is-loading');
+    if (!graph.nodes.length && global.innerWidth < 900) makeRoomForFit();
     if (hasViewport) runtime.canvas.setViewport(graph.viewport, { silent: true });
     else if (graph.nodes.length) {
       makeRoomForFit();
       requestAnimationFrame(() => fitAfterMeasure());
     }
     else {
-      // On a phone the panels would cover the start of an empty workflow.
-      if (global.innerWidth < 900) makeRoomForFit();
       runtime.canvas.setViewport({ x: runtime.canvas.containerSize().width / 2 - 160, y: runtime.canvas.containerSize().height / 2 - 120, zoom: 1 }, { silent: true });
     }
     setSaveState('saved');
@@ -355,8 +361,11 @@
   // close them for the initial fit unless the user asked for them explicitly. The inspector comes back on selection.
   function makeRoomForFit() {
     if (global.innerWidth >= 1600) return;
-    if (state.drawerOpen && lsGet(LS_DRAWER) !== '1') setDrawer(false, { remember: false });
-    if (state.inspectorOpen && lsGet(LS_INSPECTOR) !== '1' && !hasSelection()) {
+    // A saved desktop inspector and drawer can cover the entire empty canvas on a phone.
+    // Fold them for this view only, preserving both saved preferences.
+    const compactStart = global.innerWidth <= 700 && !state.graph.nodes.length;
+    if (state.drawerOpen && (compactStart || lsGet(LS_DRAWER) !== '1')) setDrawer(false, { remember: false });
+    if (state.inspectorOpen && (compactStart || lsGet(LS_INSPECTOR) !== '1') && !hasSelection()) {
       setInspector(false, { remember: false });
       state.inspectorAutoClosed = true;
     }

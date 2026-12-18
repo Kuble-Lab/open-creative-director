@@ -724,6 +724,14 @@ async function testRulesTable(ctx) {
   }
   for (const url of ['/monitoring.html', '/activity.html']) assert.equal((await call(P1, 'GET', url, undefined, { raw: true })).status, 404);
 
+  // Session minutes cannot be charged to the team's question budget.
+  for (const email of [P1, GUEST]) {
+    const response = await call(email, 'POST', '/api/workflows/wf-unit-test/assistant/live', {});
+    assert.equal(response.status, 403);
+    assert.equal(response.body.code, 'FORBIDDEN_FOR_ROLE');
+    assert.equal(response.body.feature, 'live');
+  }
+
   // forbidden: internal resources answer 403 with a code the client can explain
   const gts = await call(P1, 'GET', '/api/gts/search?q=test');
   assert.equal(gts.status, 403);

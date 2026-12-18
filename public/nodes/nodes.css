@@ -2551,6 +2551,7 @@
 }
 
 .nv-start {
+  container: workflow-start / inline-size;
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -2577,7 +2578,7 @@
 
 .nv-start-title {
   margin: 0;
-  font-size: 16px;
+  font-size: clamp(18px, 5cqi, 22px);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -2595,10 +2596,29 @@
   justify-content: center;
   gap: 10px;
   margin-top: 6px;
+  max-width: 374px;
   pointer-events: auto;
 }
 
+.nv-start-actions .nv-start-assistant {
+  min-height: 42px;
+  flex-basis: 100%;
+  font-size: 14px;
+}
+.nv-body.assistant-open .nv-start-assistant,
+.nv-stage:has(.nv-start:not(.hidden)) .nv-minimap { display: none; }
+@container workflow-start (max-width: 355px) {
+  .nv-start-card, .nv-start-actions { width: 100%; min-width: 0; }
+  .nv-start-actions { flex-direction: column; }
+  .nv-start-actions .nv-start-assistant { flex-basis: auto; }
+  .nv-start-actions .nv-start-button { white-space: normal; line-height: 1.25; padding-inline: 8px; }
+  .nv-start-body { font-size: 12.5px; }
+}
+@container workflow-start (max-width: 155px) {
+  .nv-start-card { display: none; }
+}
 .nv-start-button {
+  flex: 1 1 auto;
   padding: 9px 16px;
   font-size: 13px;
 }
@@ -7559,15 +7579,52 @@ button.nv-scene-preview:focus-visible {
   }
 }
 
-/* button in the top bar */
-.nv-assistant-btn.is-active {
-  color: var(--text);
-  border-color: var(--accent);
+/* Always keep the assistant named, including in the compact toolbar. */
+.nv-assistant-btn {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
   background: var(--accent-soft);
 }
 
-.nv-assistant-btn svg {
-  color: var(--accent);
+.nv-topbar .nv-assistant-btn .nv-btn-text { display: inline; }
+
+.nv-assistant-btn.is-active {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+@media (min-width: 701px) and (max-width: 1020px) {
+  .nv-topbar { gap: 5px; padding-inline: 8px; }
+  .nv-topbar .nv-btn:not(.nv-assistant-btn) .nv-btn-text,
+  .nv-topbar .nv-save-state[data-state='saved'] { display: none; }
+  .nv-topbar .nv-btn:not(.nv-assistant-btn) { padding-inline: 9px; }
+}
+
+/* At phone widths the second line is dedicated to workflow controls. */
+@media (max-width: 620px) {
+  .nv-app:not(.is-appview):has(.nv-assistant-btn:not(.hidden)) { --nv-topbar-h: 92px; }
+  .nv-topbar:has(.nv-assistant-btn:not(.hidden)) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    align-content: space-evenly;
+    padding-inline: 8px;
+  }
+  .nv-topbar:has(.nv-assistant-btn:not(.hidden)) > :is(:first-child, .nv-topbar-title, .nv-mode-switch, .account-menu) { order: -2; }
+  .nv-topbar:has(.nv-assistant-btn:not(.hidden)) .nv-topbar-title {
+    display: flex;
+    flex: 1 1 0;
+    gap: 0;
+  }
+  .nv-topbar:has(.nv-assistant-btn:not(.hidden)) .nv-name-input { width: 100%; max-width: none; }
+  .nv-topbar:has(.nv-assistant-btn:not(.hidden)) .nv-topbar-spacer { order: -1; flex: 0 0 100%; height: 0; }
+  .nv-topbar .nv-assistant-btn { order: -1; margin-right: auto; }
+  .nv-topbar .nv-run-slot { min-width: 0; flex-shrink: 1; }
+  .nv-topbar .nv-run-summary { max-width: 100px; }
+}
+@media (min-width: 460px) and (max-width: 620px) {
+  .nv-topbar .nv-add-node .nv-btn-text { display: inline; }
 }
 
 /* The panel takes the column of the inspector (wide window) or is a sheet at the bottom (phone). */
@@ -7668,15 +7725,18 @@ button.nv-scene-preview:focus-visible {
   padding: 10px 2px 0;
 }
 
-.nv-asst-mark {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--accent);
-  background: var(--accent-soft);
+.nv-asst-text-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
 }
+
+.nv-asst-text-title svg { color: var(--accent); }
+.nv-asst-new.hidden { display: none; }
 
 .nv-asst-intro {
   margin: 4px 0 0;
@@ -10277,3 +10337,252 @@ button.nv-scene-preview:focus-visible {
 .nv-vcmp-key { position: absolute; z-index: 2; top: 50%; width: 10px; height: 10px; padding: 0; border: 1px solid #101827; background: #ffe4ad; transform: translate(-50%, -50%) rotate(45deg); cursor: ew-resize; touch-action: none; }
 .nv-vcmp-key.is-selected, .nv-vcmp-key:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .nv-vcmp-bar.is-subtitles { background: #57436b; border-color: #a48cbd; }
+
+/* Live direction. Keep the text assistant available during a call. */
+.nv-live {
+  flex: none;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  color: var(--text);
+}
+.nv-live-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nv-live-toggle svg { color: var(--accent); }
+.nv-live-toggle .nv-live-chevron { margin-left: auto; color: var(--text-dim); }
+.nv-live-toggle[aria-expanded="true"] .nv-live-chevron { transform: rotate(180deg); }
+.nv-live-toggle:disabled { opacity: 1; cursor: default; }
+.nv-live.is-live .nv-live-chevron { display: none; }
+.nv-live.is-live .nv-live-toggle::after {
+  content: '';
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--nv-status-done);
+}
+.nv-live-content {
+  padding: 0 14px 14px;
+  max-height: min(365px, 40dvh);
+  overflow: auto;
+}
+.nv-live-action {
+  width: 100%;
+  min-height: 40px;
+  font-size: 13.5px;
+  line-height: 1.3;
+  white-space: normal;
+}
+.nv-live-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.nv-live-model select { flex: 1; }
+@media (max-width: 700px) {
+  .nv-live-action { min-height: 44px; }
+  .nv-live-model select { min-height: 38px; font-size: 16px; }
+  .nv-live-row .nv-btn { min-height: 38px; }
+  .nv-live .nv-live-option { min-height: 32px; }
+  .nv-live .nv-live-content { max-height: min(320px, 42dvh); }
+}
+@media (max-width: 700px) and (max-height: 620px) {
+  .nv-assistant.is-open { max-height: 100dvh; height: 100dvh; }
+  .nv-asst-hint { display: none; }
+  .nv-asst-empty { padding-top: 0; gap: 6px; }
+}
+@media (max-height: 535px) {
+  .nv-start-body, .nv-start-hint, .nv-asst-hint { display: none; }
+  .nv-start { padding-block: 8px 56px; }
+  .nv-app .nv-asst-foot { padding-block: 5px; }
+  .nv-asst-head { padding-block: 4px; }
+  .nv-app .nv-live-toggle { padding-block: 8px; }
+}
+.nv-live-option { padding-block: 3px; cursor: pointer; }
+.nv-live-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.nv-live-toggle:focus-visible, .nv-assistant-btn:focus-visible,
+.nv-start-button:focus-visible, .nv-live-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nv-live-toggle:focus-visible { outline-offset: -3px; }
+.nv-live-stack, .nv-live-proposal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.nv-live-row, .nv-live-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.nv-live-status { color: var(--accent); }
+.nv-live-time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.nv-live-note, .nv-live-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.nv-live-error:not(:empty) { margin-top: 8px; color: var(--accent); }
+.nv-live-note:empty, .nv-live-error:empty, .nv-live .hidden { display: none; }
+.nv-live.is-live .nv-live-stack > .nv-live-note:nth-of-type(-n+2) { max-height: 5.8em; overflow-y: auto; }
+.nv-live-proposal {
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+.nv-live-proposal .nv-live-note { color: var(--text); max-height: 7em; overflow-y: auto; }
+.nv-live-end { color: var(--accent); }
+
+.nv-live-studio {
+  margin-right: auto;
+  color: var(--accent);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+.nv-live-screen {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+.nv-live-screen .nv-live-row .nv-btn {
+  flex: 1 1 auto;
+  min-height: 34px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.nv-live-preview {
+  width: 100%;
+  max-height: 114px;
+  object-fit: contain;
+  background: var(--bg);
+  border-radius: 8px;
+}
+.nv-live-screen + .nv-live-stack { margin-top: 8px; }
+.nv-live-error:not(:empty) + .nv-live-stack { margin-top: 8px; }
+.nv-live-content:has(.nv-live-preview:not(.hidden)) { max-height: min(480px, 55dvh); }
+@media (max-width: 700px) {
+  .nv-live-screen .nv-live-row .nv-btn { min-height: 40px; }
+}
+
+/* Confirmed workflow activity stays in sight while the voice panel scrolls. */
+.nv-live-work {
+  flex: none;
+  max-height: min(36dvh, 290px);
+  overflow: auto;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-panel);
+  font-size: 12.5px;
+  overscroll-behavior: contain;
+}
+.nv-live-work.hidden, .nv-app.is-appview > .nv-live-work, .nv-live-work .hidden { display: none; }
+.nv-live-work-line { display: flex; gap: 9px; align-items: center; min-height: 30px; }
+.nv-live-work-line > svg, .nv-live-work-title { flex: none; color: var(--accent); }
+.nv-live-work.is-ended .nv-live-work-title { color: var(--text-dim); }
+.nv-live-last { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.nv-live-history { list-style: none; padding: 4px 1px; margin: 2px 0; }
+.nv-live-history li { display: flex; gap: 12px; padding-block: 5px; border-top: 1px solid var(--line-soft); }
+.nv-live-history time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.nv-live-history span { color: var(--text-dim); overflow-wrap: anywhere; }
+.nv-live-work .nv-live-proposal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  padding: 7px 0 2px;
+  border: 0;
+}
+.nv-live-work .nv-live-proposal > :first-child { flex: 1 1 280px; min-width: 0; }
+.nv-live-work .nv-live-proposal .nv-btn { min-height: 34px; }
+.nv-node.nv-live-target { outline: 3px solid var(--accent); outline-offset: 4px; }
+.nv-live-expand { display: none; }
+.nv-live.is-connected .nv-live-content { max-height: min(49dvh, 460px); }
+@media (max-width: 960px) {
+  .nv-live-work { padding: 6px 10px; }
+  .nv-live-work-line { flex-wrap: wrap; gap: 5px 8px; }
+  .nv-live-work-line .nv-btn { white-space: normal; }
+  .nv-live-last { flex-basis: 135px; }
+  .nv-live.is-connected .nv-live-expand { display: inline-flex; }
+  .nv-body.assistant-open:has(.nv-live.is-connected:not(.is-expanded)) {
+    grid-template-columns: 0 minmax(0, 1fr) 0;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .nv-body:has(.nv-live.is-connected:not(.is-expanded)) > :is(.nv-drawer,.nv-inspector) { display: none; }
+  .nv-body:has(.nv-live.is-connected:not(.is-expanded)) .nv-stage {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .nv-assistant.is-open:has(.nv-live.is-connected:not(.is-expanded)) {
+    position: relative;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: auto;
+    max-height: 34dvh;
+    border-radius: 0;
+    border-top: 1px solid var(--line);
+    overflow-y: auto;
+    box-shadow: none;
+  }
+  .nv-assistant:has(.nv-live.is-connected:not(.is-expanded)) > :not(.nv-live),
+  .nv-live.is-connected:not(.is-expanded) :is(.nv-live-toggle,.nv-live-details,.nv-live-preview) { display: none; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-content { max-height: none; padding: 8px 12px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-screen { margin-top: 6px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-row { gap: 5px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-row .nv-btn { min-height: 34px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-time { margin-left: 4px; }
+  .nv-app:has(.nv-live.is-connected) .nv-stage .nv-minimap { display: none; }
+}
+@media (max-width: 520px) {
+  .nv-live-work-title { display: none; }
+  .nv-live-work .nv-live-proposal { gap: 5px; }
+  .nv-live-work .nv-live-proposal .nv-live-row { width: 100%; }
+  .nv-live-work .nv-live-proposal .nv-live-row button { flex: 1 1 auto; }
+}
+.nv-live-example { display: none; }
+.nv-app:has(.nv-live.is-connected) .nv-stage .nv-start { visibility: hidden; }
+.nv-app:has(.nv-live.is-connected):not(:has(.nv-live-work .nv-live-proposal:not(.hidden)))
+.nv-stage:has(.nv-start:not(.hidden)) .nv-live-example {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px 20px 62px;
+  pointer-events: none;
+  text-align: center;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+.nv-live-example svg { color: var(--accent); }
+.nv-live-example span { max-width: 410px; }
+@media (max-height: 530px) {
+  .nv-live-work { max-height: 39dvh; }
+  .nv-live-work .nv-live-proposal .nv-live-row { position: sticky; bottom: 0; padding-block: 4px; background: var(--bg-panel); }
+}
+.nv-live-links {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+}
+.nv-live-links .nv-btn { flex-shrink: 0; max-width: 240px; overflow: hidden; justify-content: flex-start; }
+.nv-live-work.is-ended .nv-live-links:not(:has(.nv-live-file)) { display: none; }
+.nv-live-undo, .nv-live-links .nv-live-file { color: var(--accent); border-color: var(--accent); }
+.nv-live-file span { overflow: hidden; text-overflow: ellipsis; }

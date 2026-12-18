@@ -753,6 +753,13 @@ code {
   background: var(--bg-raised);
 }
 
+.settings-row:has([data-return-to-assistant]) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.settings-row:has([data-return-to-assistant]) .settings-key-help { color: var(--text-dim); }
+
 .settings-key-copy {
   min-width: 0;
 }
@@ -1931,6 +1938,28 @@ code {
   text-align: center;
   color: var(--text-dim);
 }
+
+.workflow-assistant-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 20px;
+  min-height: 42px;
+  padding: 10px 16px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  cursor: pointer;
+}
+.workflow-assistant-entry svg { flex: none; }
+.workflow-assistant-entry:hover { border-color: var(--accent); color: var(--text); }
+.workflow-assistant-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .empty-state h2 {
   font-size: 22px;

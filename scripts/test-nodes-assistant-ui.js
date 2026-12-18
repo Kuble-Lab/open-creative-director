@@ -344,6 +344,15 @@ class FakeNode {
     return this._text + this.children.map((kid) => kid.textContent).join('');
   }
 
+  replaceChildren(...kids) {
+    this.textContent = '';
+    this.append(...kids);
+  }
+
+  dispatchEvent(event) {
+    return this.fire(event.type);
+  }
+
   addEventListener(type, fn) {
     (this.listeners[type] = this.listeners[type] || []).push(fn);
   }
@@ -412,6 +421,7 @@ function fakeUi(T) {
       if (key === 'class') node.className = value;
       else if (key === 'text') node.textContent = value;
       else if (key === 'dataset') Object.assign(node.dataset, value);
+      else if (key === 'onclick') node.addEventListener('click', value);
       else if (key === 'disabled') node.disabled = Boolean(value);
       else if (key === 'title') node.title = String(value);
       else node.setAttribute(key, value === true ? '' : value);
@@ -477,6 +487,13 @@ function harness(lang = 'de', options = {}) {
   const history = historyLib.createHistory();
   const host = new FakeNode('aside');
   const OCD = { ui, api, graph: graphLib, run: runLib, bus };
+  if (options.live) {
+    OCD.liveDirector = options.live;
+    OCD.liveScreen = require('../public/nodes/live-screen');
+    OCD.liveWorkflow = require('../public/nodes/live-workflow');
+    api.startLive = options.checkLive || (async () => ({ ready: true }));
+    vm.runInNewContext(read('public/nodes/live-panel.js'), { window: { OCDNodes: OCD, removeEventListener() {}, addEventListener() {} }, AbortController });
+  }
   const reg2 = { types: new Map([...reg.types]) };
   const panel = assistant.createAssistant({
     OCD,
@@ -555,6 +572,132 @@ function harness(lang = 'de', options = {}) {
     view.input().fire('input');
   };
   return { T, ui, host, panel, calls, queue, state, view, answerWith, failWith, type, bus, reg: reg2 };
+}
+
+async function testLiveEntry() {
+  for (const lang of ['de', 'en', 'es']) {
+    const live = { createSession: () => assert.fail('No automatic use of the microphone') };
+    let ready = false, configured = 0, reason = 'key';
+    const h = harness(lang, {
+      live,
+      checkLive: async (id, request) => {
+        assert.equal(id, 'wf-1');
+        assert.deepEqual({ ...request }, { check: true });
+        return { ready, reason };
+      },
+      deps: { canConfigureGemini: () => true, configureGemini: async () => { configured++; return true; } }
+    });
+    const visible = node => node && !node.classList.contains('hidden') && (!node.parent || visible(node.parent));
+    const button = key => h.host.all('button').find(btn => btn.textContent === h.T('nodes.live.' + key));
+    h.state.graph = graphLib.emptyGraph();
+    h.panel.open();
+    await tick();
+    assert(visible(button('configure')));
+    assert(!visible(button('start')), 'no disabled start when the key is missing');
+    assert(!visible(h.host.querySelector('.nv-asst-new')), 'clear chat is not a start action');
+    assert.equal(h.host.all('.nv-asst-chip')[0].textContent, h.T('nodes.assistant.first.1'));
+    button('configure').fire('click');
+    await tick();
+    assert.equal(configured, 1);
+    reason = 'auth';
+    h.panel.refreshLive();
+    await tick();
+    assert(visible(button('retry')) && visible(button('configure')) && !visible(button('start')));
+    assert(h.host.textContent.includes(h.T('nodes.live.auth')));
+    assert(h.host.textContent.includes(h.T('nodes.live.screenUnavailable')));
+    ready = true;
+    h.panel.refreshLive();
+    await tick();
+    assert(visible(button('start')) && !button('start').disabled);
+    assert(!visible(button('configure')));
+    const header = h.host.querySelector('.nv-live-toggle');
+    header.fire('click');
+    assert(!visible(button('start')));
+    header.fire('click');
+    await tick();
+    assert(visible(button('start')));
+    h.panel.close();
+
+    const member = harness(lang, { live, checkLive: async () => ({ ready: false }), deps: { canConfigureGemini: () => false } });
+    member.panel.open();
+    await tick();
+    assert(member.host.textContent.includes(member.T('nodes.live.adminKey')));
+    const setup = member.host.all('button').find(btn => btn.textContent === member.T('nodes.live.configure'));
+    assert(!visible(setup));
+    member.panel.close();
+  }
+  let complete;
+  const old = harness('de', { live: {}, checkLive: () => new Promise(resolve => { complete = resolve; }) });
+  old.panel.open();
+  old.panel.close();
+  complete({ ready: true });
+  await tick();
+  assert.equal(old.host.querySelector('.nv-live-toggle').getAttribute('aria-expanded'), 'false');
+  assert(old.host.all('button').find(btn => btn.textContent === old.T('nodes.live.start')).disabled);
+}
+
+async function testLivePanel() {
+  for (const lang of ['de', 'en', 'es']) {
+    let hooks, stopped = 0, muted;
+    const live = {
+      createSession(options) {
+        hooks = options;
+        return { start: async () => hooks.onOpen(), stop() { stopped++; hooks.onEnd(); }, mute(value) { muted = value; } };
+      }
+    };
+    const h = harness(lang, { live, deps: { getRun: () => ({ active: false, status: 'idle' }) } });
+    const click = key => {
+      const label = h.T('nodes.live.' + key);
+      assert(!label.includes('nodes.live.'));
+      const target = h.host.all('button').find(btn => btn.textContent === label);
+      assert(target, label);
+      target.fire('click');
+    };
+    h.panel.open();
+    assert.equal(h.host.querySelector('.nv-live-toggle').getAttribute('aria-expanded'), 'true');
+    await tick();
+    assert(!h.panel.isLive(), 'opening the panel never activates the microphone');
+    click('start');
+    assert(h.panel.isLive());
+    assert(hooks.screen && !hooks.screen.available() && !hooks.allowResearch());
+    click('mute');
+    assert.equal(muted, true);
+    click('unmute');
+    assert.equal(muted, false);
+    h.type('A');
+    hooks.propose({ kind: 'request', text: 'B' });
+    assert.equal(h.view.input().value, 'A');
+    click('copy');
+    assert.equal(h.view.input().value, 'A\nB');
+    assert.equal(h.calls.ask.length, 0);
+    const offer = () => hooks.propose({ kind: 'run', id: h.state.graph.nodes[0].id, revision: h.state.revision, label: 'Test' });
+    offer();
+    h.state.revision++;
+    click('review');
+    assert.equal(h.calls.starts.length, 0, 'stale run rejected');
+    offer();
+    click('discard');
+    assert.equal(h.calls.starts.length, 0);
+    offer();
+    click('review');
+    assert.equal(h.calls.starts.length, 1);
+    assert.equal(h.calls.starts[0].manualApproval, true);
+    assert.equal(h.calls.starts[0].mode, 'node');
+    click('stop');
+    assert(!h.panel.isLive());
+    click('start');
+    h.panel.close();
+    assert.equal(stopped, 2);
+    h.panel.open();
+    assert.equal(h.host.querySelector('.nv-live-toggle').getAttribute('aria-expanded'), 'true');
+    await tick();
+    assert(!h.panel.isLive(), 'opening the panel never activates the microphone');
+    click('start');
+    h.state.workflowId = 'wf-2';
+    h.panel.workflowChanged();
+    assert.equal(stopped, 3);
+    assert(!h.panel.isLive());
+  }
 }
 
 async function testControllerBasics() {
@@ -1064,7 +1207,7 @@ async function testModelChoice() {
   assert.equal(h.view.modelSelect().value, 'openai/gpt-6.1-sol', 'the model of a new chat');
   assert.equal(h.view.modelSelect().disabled, false);
   assert.equal(h.view.modelSelect().getAttribute('aria-label'), h.T('nodes.assistant.modelLabel'));
-  assert.equal(h.host.querySelector('.nv-asst-model-label').textContent, 'Modell');
+  assert.equal(h.host.querySelector('.nv-asst-model-label').textContent, 'Textmodell');
   assert.deepEqual(store.writes, [], 'looking is not choosing: nothing is saved');
 
   // the first question carries the default model
@@ -1191,7 +1334,7 @@ async function testModelChoice() {
   // the texts exist in three languages; a repaint (language change) keeps the choice
   const en = harness('en', { choices: () => chatChoices(), store: memory() });
   en.panel.open();
-  assert.equal(en.host.querySelector('.nv-asst-model-label').textContent, 'Model');
+  assert.equal(en.host.querySelector('.nv-asst-model-label').textContent, 'Text model');
   assert.equal(en.view.modelSelect().getAttribute('aria-label'), 'Language model for the next question');
   en.view.modelSelect().value = 'anthropic/claude-opus-5.5';
   en.view.modelSelect().fire('change');
@@ -1199,7 +1342,7 @@ async function testModelChoice() {
   assert.equal(en.view.modelSelect().value, 'anthropic/claude-opus-5.5', 'the choice survives a repaint');
   const es = harness('es', { choices: () => chatChoices(), store: memory() });
   es.panel.open();
-  assert.equal(es.host.querySelector('.nv-asst-model-label').textContent, 'Modelo');
+  assert.equal(es.host.querySelector('.nv-asst-model-label').textContent, 'Modelo de texto');
 }
 
 /* ---------- P/C: tool cards and saved edits ---------- */
@@ -1575,6 +1718,8 @@ function testWiring() {
 
   // main.js: the button, the panel next to the inspector, one insertion with the links, the plan for the cost
   assert.match(main, /OCD\.assistant\.createAssistant\(/);
+  assert.match(main, /startAssistant\.addEventListener\('click', \(\) => runtime\.assistant\?\.open\(\)\)/);
+  assert.match(css, /\.nv-topbar \.nv-assistant-btn \.nv-btn-text \{ display: inline/);
   assert.match(main, /insert: \(sub, options\) => insertSubgraph\(sub, options\)/);
   assert.match(main, /plan: \(\) => api\.plan\(state\.workflow\.id/);
   // the model list: the models, names and default come from the chat (app.js offers them, filtered for the role); the saved
@@ -1637,6 +1782,8 @@ function testWiring() {
   await testToolCards();
   await testAssistantWorkflowIntegration();
   await testActionApi();
+  await testLiveEntry();
+  await testLivePanel();
   await testControllerBasics();
   await testModelChoice();
   await testEscapeAndKeys();

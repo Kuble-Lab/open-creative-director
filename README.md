@@ -12,6 +12,7 @@ Inspired by the Higgsfield "Supercomputer" concept — rebuilt as an open, local
 
 ## Features
 
+- **Live direction** in the workflow assistant. Choose Gemini Live Duplex 1 or Gemini Live 1, keep talking during research and draft feedback for the current clip. Screen sharing is optional. [Setup and privacy](docs/live-director.md#english)
 - **Chat-driven production** — the Director asks the right questions, then generates. Tool calling, live streaming, cost transparency per generation.
 - **Images** — GPT Image 2 generation and editing, reference images, SVG rasterization.
 - **Image safety recovery (WP52b)** — image nodes retry a safety-blocked image with the same prompt, a softened scene and a configurable reference-capable fallback model. Other list images finish and stay cached; the next run retries only missing images. Attempts and actual models are logged and billed through the usual budget checks.
