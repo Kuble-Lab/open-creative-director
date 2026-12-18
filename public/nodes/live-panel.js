@@ -5,7 +5,7 @@
 
   function createPanel(deps, appendDraft) {
     const { el, icon, T } = OCD.ui;
-    const t = (key, vars) => T('nodes.live.' + key, vars);
+    const t = (key, vars) => T(`nodes.live.${key}`, vars);
     const button = (key, handler, primary = false) => el('button', {
       type: 'button', class: 'nv-btn nv-btn-sm' + (primary ? ' nv-btn-primary' : ''), text: t(key), onclick: handler
     });
@@ -95,7 +95,7 @@
       const status = deps.getRun();
       const label = status.active ? 'running' : status.status;
       run.textContent = ['running', 'completed', 'failed', 'cancelled', 'interrupted', 'finished'].includes(label)
-        ? t('run') + ' · ' + T('nodes.run.result.' + label) : '';
+        ? t('run') + ' · ' + T(`nodes.run.result.${label}`) : '';
       if (pending?.kind === 'run' && (status.active || deps.historyRevision() !== pending.revision)) propose(null);
     }
 
