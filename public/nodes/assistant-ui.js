@@ -407,7 +407,7 @@
       const foot = el('footer', { class: 'nv-asst-foot' }, modelRow, form, hint);
       host.append(head, budgetLine);
       if (OCD.livePanel && !restricted()) {
-        live = OCD.livePanel.createPanel(deps, text => {
+        live = OCD.livePanel.createPanel({ ...deps, insertLiveNodes }, text => {
           const draft = [input.value, text].filter(Boolean).join('\n');
           if (draft.length > LIMITS.question) return false;
           input.value = draft;
@@ -973,6 +973,7 @@
       const index = current.messages.indexOf(pending);
       if (index < 0) return; // the conversation was cleared meanwhile
       if (problem) message = errorMessage(problem);
+      if (current.id === deps.getWorkflowId()) live?.assistantResult(message);
       message.id = pending.id;
       current.messages[index] = message;
       if (deps.getWorkflowId() === current.id) {
@@ -997,7 +998,7 @@
     }
 
     // The answer of the server -> the message; an insert proposal is applied right here (one step in the history).
-    function answerMessage(current, answer, adopted = false) {
+    function answerMessage(current, answer, adopted = false, liveInsertion = false) {
       const reg = deps.getReg();
       const mentions = (Array.isArray(answer.mentions) ? answer.mentions : []).filter((type, index, all) => typeof type === 'string' && reg && reg.types.has(type) && all.indexOf(type) === index);
       const message = { role: 'assistant', workflowId: current.id, text: String(answer.answer || ''), mentions, notes: [], meta: [], modelLine: '', adjusted: [] };
@@ -1020,14 +1021,14 @@
       }
       if (answer.insert) {
         if (answer.edit && !adopted) message.notes.push({ kind: 'warn', text: T('nodes.assistant.notInsertedEdit') });
-        else applyInsert(current, answer, message);
+        else applyInsert(current, answer, message, liveInsertion);
       }
       if (answer.run) message.runCard = { request: answer.run, used: false };
       message.confirmations = (Array.isArray(answer.confirm) ? answer.confirm : []).filter((action) => action && ACTION_TOOLS.includes(action.tool)).map((action) => ({ ...action, state: '', error: '' }));
       return message;
     }
 
-    function applyInsert(current, answer, message) {
+    function applyInsert(current, answer, message, liveInsertion) {
       if (deps.getWorkflowId() !== current.id || !deps.canInsert()) {
         message.notes.push({ kind: 'warn', text: T('nodes.assistant.notInserted') });
         return;
@@ -1065,7 +1066,38 @@
         cost: { state: 'checking' }
       };
       message.adjusted = adjustedLines(answer.adjusted, refNames, T, ui.paramLabel);
-      ui.toast(`${titleOfCard(message.card)}. ${T('nodes.assistant.toastNotStarted')}`);
+      // Live already has a persistent receipt. A second toast would cover its Undo button on phones.
+      if (!liveInsertion) ui.toast(`${titleOfCard(message.card)}. ${T('nodes.assistant.toastNotStarted')}`);
+    }
+
+    // Insert through the regular editor path only when the entire set of links
+    // validates. Undo is bound to this exact change, not the next user edit.
+    function insertLiveNodes(value) {
+      const current = thread();
+      if (!current || current.busy || deps.isRunActive() || !deps.canInsert() || value.revision !== deps.historyRevision()) return null;
+      const built = buildSubgraph(value.insert);
+      const dry = graphLib.insertSubgraph(deps.getGraph(), built.sub, { reg: deps.getReg(), fresh: true });
+      if (built.skipped || dry.error || dry.skippedLinks?.length) return null;
+      const receipt = { insert: value.insert, answer: T('nodes.live.inserted', { count: built.names.length }) };
+      const message = newMessage(answerMessage(current, receipt, false, true));
+      if (!message.card) return null;
+      current.messages.push(message);
+      place(message);
+      paintSend();
+      scrollDown();
+      loadCost(current, message);
+      const card = message.card;
+      return {
+        nodeIds: card.nodeIds, revision: card.revision,
+        undo() {
+          if (deps.getWorkflowId() !== message.workflowId || deps.isRunActive() || cardState(card) !== 'ready') return false;
+          deps.undo();
+          if (cardState(card) !== 'gone') return false;
+          card.undone = true;
+          if (current.messages.includes(message)) place(message);
+          return true;
+        }
+      };
     }
 
     function startOver() {
@@ -1082,7 +1114,7 @@
     function setOpen(next, options = {}) {
       if (next && !deps.getWorkflowId()) next = false;
       const changed = open !== next;
-      if (!next) live?.clear();
+      if (!next) live?.clear({ keepHistory: true });
       open = next;
       host.classList.toggle('is-open', open);
       if (open) {
@@ -1118,8 +1150,8 @@
       }
     }
 
-    for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, () => {
-      if (open) { live?.refresh(); repaintCards(); }
+    for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, payload => {
+      if (open) { live?.refresh(event === 'sse' ? payload : null); repaintCards(); }
     });
 
     build();

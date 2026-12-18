@@ -412,7 +412,9 @@
       )
     );
     const loading = el('div', { class: 'nv-loading', 'aria-hidden': 'true' }, el('div', { class: 'nv-spinner' }));
-    const stage = el('section', { class: 'nv-stage is-empty' }, canvasHost, toolbar, minimap, start, empty, loading, banner);
+    const livePrompt = el('div', { class: 'nv-live-example' }, ui.icon('audio', 24),
+      el('span', { text: ui.T('nodes.live.example'), dataset: { tText: 'nodes.live.example' } }));
+    const stage = el('section', { class: 'nv-stage is-empty' }, canvasHost, toolbar, minimap, start, livePrompt, empty, loading, banner);
     const inspectorHost = el('aside', { class: 'nv-inspector', 'aria-label': ui.T('nodes.inspector.label') });
     const inspectorScroll = el('div', { class: 'nv-insp-scroll' });
     inspectorHost.append(inspectorScroll);
@@ -420,7 +422,8 @@
     const body = el('div', { class: 'nv-body' }, drawer, stage, inspectorHost, assistantHost);
     const appViewEl = el('section', { class: 'nv-appview hidden', 'aria-label': ui.T('nodes.app.section') });
     const overlays = el('div', { class: 'nv-overlays' });
-    rootEl.append(topbar, body, appViewEl, overlays);
+    const activityHost = el('section', { class: 'nv-live-work hidden', 'aria-label': ui.T('nodes.live.activity') });
+    rootEl.append(topbar, activityHost, body, appViewEl, overlays);
     ui.setRoot(overlays);
     return {
       root: rootEl,
@@ -444,6 +447,7 @@
       inspectorHost,
       inspectorScroll,
       assistantHost,
+      activityHost,
       assistantBtn,
       overlays,
       name,
@@ -471,6 +475,7 @@
     for (const node of runtime.dom.root.querySelectorAll('[data-t-text]')) node.textContent = ui.T(node.dataset.tText);
     runtime.dom.name.placeholder = ui.T('nodes.workflow.name');
     runtime.dom.name.setAttribute('aria-label', ui.T('nodes.workflow.name'));
+    runtime.dom.activityHost.setAttribute('aria-label', ui.T('nodes.live.activity'));
     runtime.dom.assistantHost.setAttribute('aria-label', ui.T('nodes.assistant.label'));
     if (runtime.assistant) runtime.assistant.relabel();
     if (global.OCShell) global.OCShell.refresh();

@@ -490,6 +490,7 @@ function harness(lang = 'de', options = {}) {
   if (options.live) {
     OCD.liveDirector = options.live;
     OCD.liveScreen = require('../public/nodes/live-screen');
+    OCD.liveWorkflow = require('../public/nodes/live-workflow');
     api.startLive = options.checkLive || (async () => ({ ready: true }));
     vm.runInNewContext(read('public/nodes/live-panel.js'), { window: { OCDNodes: OCD, removeEventListener() {}, addEventListener() {} }, AbortController });
   }

@@ -337,9 +337,34 @@
     });
 
     runtime.runController.attach();
+    const liveCards = new Set();
     runtime.assistant = OCD.assistant.createAssistant({
       OCD,
       host: runtime.dom.assistantHost,
+      activityHost: runtime.dom.activityHost,
+      blockLiveInsert: () => Boolean(state.conflict || state.saveState === 'offline' || !state.active || dialogOpen()),
+      markLiveNodes(ids) {
+        for (const element of liveCards) element.classList.remove('nv-live-target');
+        liveCards.clear();
+        for (const id of ids) {
+          const element = runtime.canvas.getCard(id)?.el;
+          if (element) {
+            liveCards.add(element);
+            element.classList.add('nv-live-target');
+          }
+        }
+      },
+      showLiveNodes(ids) {
+        const workflow = state.workflow;
+        runtime.whenLayoutSettled(() => {
+          if (!workflow || state.workflow !== workflow || !state.active) return;
+          const size = runtime.canvas.containerSize();
+          const rect = graphLib.boundsOf(state.graph, runtime.canvas.getSizes(), { nodes: ids });
+          if (!rect || size.width < 80 || size.height < 80) return;
+          // Frame the affected nodes without selecting them or changing the user's selection.
+          runtime.canvas.setViewport(graphLib.fitViewport(rect, size.width, size.height, { padding: 24 }));
+        });
+      },
       help: nodeHelp,
       getWorkflowId: () => (state.workflow ? state.workflow.id : null),
       getGraph: () => state.graph,

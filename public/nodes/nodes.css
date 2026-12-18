@@ -10475,3 +10475,113 @@ button.nv-scene-preview:focus-visible {
 @media (max-width: 700px) {
   .nv-live-screen .nv-live-row .nv-btn { min-height: 40px; }
 }
+
+/* Confirmed workflow activity stays in sight while the voice panel scrolls. */
+.nv-live-work {
+  flex: none;
+  max-height: min(36dvh, 290px);
+  overflow: auto;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-panel);
+  font-size: 12.5px;
+  overscroll-behavior: contain;
+}
+.nv-live-work.hidden, .nv-app.is-appview > .nv-live-work, .nv-live-work .hidden { display: none; }
+.nv-live-work-line { display: flex; gap: 9px; align-items: center; min-height: 30px; }
+.nv-live-work-line > svg, .nv-live-work-title { flex: none; color: var(--accent); }
+.nv-live-work.is-ended .nv-live-work-title { color: var(--text-dim); }
+.nv-live-last { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.nv-live-history { list-style: none; padding: 4px 1px; margin: 2px 0; }
+.nv-live-history li { display: flex; gap: 12px; padding-block: 5px; border-top: 1px solid var(--line-soft); }
+.nv-live-history time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.nv-live-history span { color: var(--text-dim); overflow-wrap: anywhere; }
+.nv-live-work .nv-live-proposal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  padding: 7px 0 2px;
+  border: 0;
+}
+.nv-live-work .nv-live-proposal > :first-child { flex: 1 1 280px; min-width: 0; }
+.nv-live-work .nv-live-proposal .nv-btn { min-height: 34px; }
+.nv-node.nv-live-target { outline: 3px solid var(--accent); outline-offset: 4px; }
+.nv-live-expand { display: none; }
+.nv-live.is-connected .nv-live-content { max-height: min(49dvh, 460px); }
+@media (max-width: 960px) {
+  .nv-live-work { padding: 6px 10px; }
+  .nv-live-work-line { flex-wrap: wrap; gap: 5px 8px; }
+  .nv-live-work-line .nv-btn { white-space: normal; }
+  .nv-live-last { flex-basis: 135px; }
+  .nv-live.is-connected .nv-live-expand { display: inline-flex; }
+  .nv-body.assistant-open:has(.nv-live.is-connected:not(.is-expanded)) {
+    grid-template-columns: 0 minmax(0, 1fr) 0;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .nv-body:has(.nv-live.is-connected:not(.is-expanded)) > :is(.nv-drawer,.nv-inspector) { display: none; }
+  .nv-body:has(.nv-live.is-connected:not(.is-expanded)) .nv-stage {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .nv-assistant.is-open:has(.nv-live.is-connected:not(.is-expanded)) {
+    position: relative;
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: auto;
+    max-height: 34dvh;
+    border-radius: 0;
+    border-top: 1px solid var(--line);
+    overflow-y: auto;
+    box-shadow: none;
+  }
+  .nv-assistant:has(.nv-live.is-connected:not(.is-expanded)) > :not(.nv-live),
+  .nv-live.is-connected:not(.is-expanded) :is(.nv-live-toggle,.nv-live-details,.nv-live-preview) { display: none; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-content { max-height: none; padding: 8px 12px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-screen { margin-top: 6px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-row { gap: 5px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-row .nv-btn { min-height: 34px; }
+  .nv-live.is-connected:not(.is-expanded) .nv-live-time { margin-left: 4px; }
+  .nv-app:has(.nv-live.is-connected) .nv-stage .nv-minimap { display: none; }
+}
+@media (max-width: 520px) {
+  .nv-live-work-title { display: none; }
+  .nv-live-work .nv-live-proposal { gap: 5px; }
+  .nv-live-work .nv-live-proposal .nv-live-row { width: 100%; }
+  .nv-live-work .nv-live-proposal .nv-live-row button { flex: 1 1 auto; }
+}
+.nv-live-example { display: none; }
+.nv-app:has(.nv-live.is-connected) .nv-stage .nv-start { visibility: hidden; }
+.nv-app:has(.nv-live.is-connected):not(:has(.nv-live-work .nv-live-proposal:not(.hidden)))
+.nv-stage:has(.nv-start:not(.hidden)) .nv-live-example {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px 20px 62px;
+  pointer-events: none;
+  text-align: center;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+.nv-live-example svg { color: var(--accent); }
+.nv-live-example span { max-width: 410px; }
+@media (max-height: 530px) {
+  .nv-live-work { max-height: 39dvh; }
+  .nv-live-work .nv-live-proposal .nv-live-row { position: sticky; bottom: 0; padding-block: 4px; background: var(--bg-panel); }
+}
+.nv-live-links {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+}
+.nv-live-links .nv-btn { flex-shrink: 0; max-width: 240px; overflow: hidden; justify-content: flex-start; }
+.nv-live-work.is-ended .nv-live-links { display: none; }
+.nv-live-undo { color: var(--accent); border-color: var(--accent); }

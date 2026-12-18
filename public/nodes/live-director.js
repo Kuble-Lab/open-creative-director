@@ -41,6 +41,12 @@
       }
       return { available: true, node_id: id, notes: trim(result.notes, 5000), sources: trim(result.sources, 2500) };
     }
+    if (name === 'insert_workflow') {
+      if (deps.getRun().active) return { inserted: false, started: false, reason: 'Workflow is running. Wait until it finishes.' };
+      const nodes = deps.insertWorkflow(args);
+      if (!nodes?.length) return { inserted: false, started: false, reason: 'Cannot safely insert these nodes. Read current context first.' };
+      return { inserted: true, count: nodes.length, nodes, started: false };
+    }
     if (name === 'dismiss_proposal') {
       deps.propose(null);
       return { dismissed: true, run_cancelled: false };
@@ -98,6 +104,7 @@
     const controller = new AbortController();
     const streams = [];
     const calls = new Map();
+    const channels = new Set();
     const readCaption = captions();
     let pc, channel, timer, clock, started, disconnect;
     const stopped = () => controller.signal.aborted;
@@ -116,7 +123,8 @@
       env.removeEventListener('pagehide', close);
       for (const stream of streams) stream.getTracks().forEach(track => track.stop());
       try { send({ event_type: 'interaction.complete' }); } catch { /* already disconnected */ }
-      channel?.close();
+      for (const item of channels) item.close();
+      channels.clear();
       pc?.close();
       audio.pause();
       audio.srcObject = null;
@@ -167,6 +175,13 @@
         const code = event.error?.code || event.code;
         return stop(code === 429 || code === 'RESOURCE_EXHAUSTED' ? 'quota' : 'sessionEnded');
       }
+      if (event.event_type === 'step.start') {
+        const kind = event.step?.type;
+        if (kind === 'google_search_call' || kind === 'google_search_result') {
+          deps.onTool?.(kind, {}, {}, Boolean(event.step.is_error));
+        }
+        return;
+      }
       if (event.event_type !== 'function_call') return;
       const { name, call_id: id } = event;
       if (!id || typeof id !== 'string' || typeof name !== 'string' || id.length > 256 || name.length > 100) return;
@@ -180,11 +195,54 @@
         reply.is_error = true;
         reply.result = { error: 'Unavailable or stale. Check current context before asking again. Nothing executed.' };
       }
+      deps.onTool?.(name, event.arguments, reply.result, reply.is_error);
       if (remember) {
         if (calls.size >= 32) calls.delete(calls.keys().next().value);
         calls.set(id, reply);
       }
       send(reply);
+    }
+
+    // Gemini may open its own events channel as well as the one in our offer.
+    // WebRTC messages can hold a single event or a batch encoded as UTF-8.
+    function attachEvents(stream) {
+      if (stopped() || channels.has(stream) || (stream.label && stream.label !== 'events')) return;
+      channels.add(stream);
+      stream.binaryType = 'arraybuffer';
+      stream.onmessage = ({ data }) => {
+        if (!current()) return close();
+        try {
+          const payload = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data));
+          const events = Array.isArray(payload?.events) ? payload.events : [payload];
+          for (const item of events) {
+            if (!current()) break;
+            receive(item);
+          }
+        } catch { failed(); }
+      };
+      stream.onclose = stream.onerror = () => {
+        channels.delete(stream);
+        if (stopped()) return;
+        if (stream === channel) channel = [...channels].find(candidate => candidate.readyState === 'open');
+        if (!channels.size) failed();
+      };
+      stream.onopen = () => {
+        if (!current()) return close();
+        channel = stream;
+        if (started !== undefined) return;
+        clearTimeout(timer);
+        started = Date.now();
+        deps.onOpen();
+        sendScreen();
+        clock = setInterval(() => {
+          if (!current()) return close();
+          const elapsed = Math.floor((Date.now() - started) / 1000);
+          if (elapsed >= 600) return stop('limit');
+          deps.onTime(elapsed);
+          sendScreen();
+        }, 1000);
+      };
+      if (stream.readyState === 'open') stream.onopen();
     }
 
     async function start() {
@@ -215,27 +273,9 @@
           if (pc.connectionState === 'disconnected' && !stopped()) disconnect = setTimeout(failed, 6000);
           if (['failed', 'closed'].includes(pc.connectionState)) failed();
         };
-        channel = pc.createDataChannel('events');
-        channel.onclose = failed;
-        channel.onerror = failed;
-        channel.onmessage = (message) => {
-          try { receive(JSON.parse(message.data)); } catch { failed(); }
-        };
-        channel.onopen = () => {
-          if (!current()) return close();
-          clearTimeout(timer);
-          started = Date.now();
-          deps.onOpen();
-          sendScreen();
-          // Reconfirm after ten minutes. A muted session also incurs usage.
-          clock = setInterval(() => {
-            if (!current()) return close();
-            const elapsed = Math.floor((Date.now() - started) / 1000);
-            if (elapsed >= 600) return stop('limit');
-            deps.onTime(elapsed);
-            sendScreen();
-          }, 1000);
-        };
+        pc.addTransceiver?.('video', { direction: 'recvonly' });
+        pc.ondatachannel = event => attachEvents(event.channel);
+        attachEvents(pc.createDataChannel('events'));
         await pc.setLocalDescription(await pc.createOffer());
         if (!current()) return close();
         const { answer } = await deps.negotiate(workflowId, { model, lang, offer: pc.localDescription.sdp }, controller.signal);

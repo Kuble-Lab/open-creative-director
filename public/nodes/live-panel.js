@@ -50,8 +50,11 @@
     const listen = button('listen', () => audio.play().then(() => hide(listen, true)).catch(() => {}));
     const user = note(), bot = note(), run = note();
     const proposal = el('div', { class: 'nv-live-proposal hidden' });
-    const active = el('div', { class: 'nv-live-stack hidden' }, row(state, timer), row(muted, stop, listen));
-    const details = el('div', { class: 'nv-live-stack hidden' }, allow, user, bot, run, proposal);
+    const activity = OCD.liveWorkflow.createActivity(deps, proposal);
+    const expand = button('details', () => showConversation(!root.classList.contains('is-expanded')));
+    expand.classList.add('nv-live-expand');
+    const active = el('div', { class: 'nv-live-stack nv-live-controls hidden' }, row(state, timer), row(muted, stop, listen, expand));
+    const details = el('div', { class: 'nv-live-stack nv-live-details hidden' }, allow, user, bot, run);
     const error = el('p', { role: 'alert', class: 'nv-live-error' });
     const video = el('video', { class: 'nv-live-preview hidden', muted: true, playsinline: true, 'aria-label': t('screenPreview') });
     const screenAction = button('pickScreen', () => {
@@ -72,6 +75,13 @@
     const content = el('div', { id: 'live-setup', class: 'nv-live-content hidden' }, gate, error, setup, active, screenBox, details, audio);
     header.setAttribute('aria-controls', content.id);
     const root = el('section', { class: 'nv-live' }, header, content);
+    if (!deps.activityHost) root.append(activity.host);
+
+    function showConversation(full) {
+      root.classList.toggle('is-expanded', full);
+      expand.textContent = t(full ? 'showCanvas' : 'details');
+      expand.setAttribute('aria-expanded', String(full));
+    }
     let session = null, isMuted = false, pending = null;
     let workflowId = null, check = null, connected = false, screenState = 'idle';
     const screen = OCD.liveScreen.createScreen({
@@ -177,42 +187,87 @@
       paintStatus();
     }
 
+    function insertWorkflow(args) {
+      if (!connected || !session || deps.getWorkflowId() !== workflowId || deps.blockLiveInsert?.()) return null;
+      const prepared = OCD.liveWorkflow.prepare(args, deps);
+      const action = deps.insertLiveNodes(prepared);
+      if (!action) return null;
+      propose(null);
+      showConversation(false);
+      activity.collapse();
+      activity.rememberInsertion(action);
+      return action.nodeIds.map((id, index) => {
+        const { label, type } = prepared.insert.nodes[index];
+        return { id, type, title: label, configured: deps.getReg().types.get(type)?.available === true };
+      });
+    }
+
     function propose(value) {
       pending = value;
       proposal.replaceChildren();
       hide(proposal, !value);
       if (!value) return;
+      activity.collapse();
+      showConversation(false);
       const isRun = value.kind === 'run';
       const accept = button(isRun ? 'review' : 'copy', () => {
         if (!session || pending !== value || deps.getWorkflowId() !== workflowId) return;
-        if (!isRun) {
+        if (value.kind === 'request') {
+          showConversation(true);
           if (!appendDraft(value.text)) { error.textContent = t('full'); return; }
+          activity.add(t('copiedDraft'));
           return propose(null);
         }
-        propose(null);
-        if (deps.isRunActive() || deps.historyRevision() !== value.revision ||
-            !deps.getGraph().nodes.some(node => node.id === value.id)) {
-          error.textContent = t('stale');
-          return;
+        if (deps.isRunActive() || deps.historyRevision() !== value.revision) {
+          propose(null);
+          return activity.add(t('stale'));
         }
+        propose(null);
+        if (!deps.getGraph().nodes.some(node => node.id === value.id)) return activity.add(t('stale'));
+        activity.add(t('reviewing', { name: value.label }), [value.id]);
         Promise.resolve(deps.startRun({ mode: 'node', nodeIds: [value.id], force: false, manualApproval: true }))
-          .catch(() => { if (session) error.textContent = t('stale'); });
+          .catch(() => { if (session) activity.add(t('stale')); });
       }, true);
-      proposal.append(note(isRun ? t('target', { label: value.label }) : value.text), row(accept, button('discard', () => propose(null))));
+      const discard = button('discard', () => {
+        if (pending !== value) return;
+        propose(null);
+        activity.add(t('withdrawn'));
+      });
+      proposal.append(note(isRun ? t('target', { label: value.label }) : value.text),
+        row(accept, discard));
     }
 
-    function refresh() {
+    function assistantResult(message) {
+      if (!connected) return;
+      const ids = [...(message.card?.nodeIds || []), ...(message.editCard?.adopted ? message.editCard.nodeIds : [])];
+      if (ids.length) activity.add(t('edited', { count: ids.length }), ids);
+      else if (message.runCard) activity.add(t('textRun'));
+      else activity.add(t('textNoChange'));
+    }
+
+    function refresh(event) {
+      if (!event || event.type === 'run_started') activity.reconcile();
       if (!session) return;
+      activity.event(event);
       const status = deps.getRun();
       const label = status.active ? 'running' : status.status;
       run.textContent = ['running', 'completed', 'failed', 'cancelled', 'interrupted', 'finished'].includes(label)
         ? t('run') + ' · ' + T(`nodes.run.result.${label}`) : '';
-      if (pending?.kind === 'run' && (status.active || deps.historyRevision() !== pending.revision)) propose(null);
+      if (pending && pending.kind !== 'request' && (status.active || deps.historyRevision() !== pending.revision)) {
+        propose(null);
+        activity.add(t('stale'));
+      }
     }
 
     function reset(reason = '') {
       session = null;
+      if (connected) {
+        if (pending) activity.add(t('withdrawn'));
+        activity.end();
+      }
       connected = false;
+      root.classList.remove('is-connected');
+      showConversation(false);
       screen.stop();
       workflowId = null;
       header.disabled = false;
@@ -239,6 +294,7 @@
       if (session || start.disabled || !deps.getWorkflowId()) return;
       workflowId = deps.getWorkflowId();
       error.textContent = '';
+      activity.clear();
       header.disabled = true;
       hide(setup, true);
       hide(active, false);
@@ -258,6 +314,8 @@
       session = OCD.liveDirector.createSession({
         workflowId, model: model.value, lang: deps.getLang(), screen, audio,
         onConnecting() { state.textContent = t('connecting'); },
+        insertWorkflow,
+        onTool: activity.tool,
         timeline, propose, getResearch: deps.getResearch, allowResearch: () => research.checked,
         getGraph: deps.getGraph, getSelection: deps.getSelection,
         getRun: deps.getRun, historyRevision: deps.historyRevision,
@@ -271,6 +329,9 @@
         onOpen() {
           muted.disabled = false;
           connected = true;
+          root.classList.add('is-connected');
+          showConversation(false);
+          activity.start();
           hide(screenBox, false);
           hide(details, false);
           showScreen();
@@ -286,14 +347,15 @@
       session.start().catch(() => { finish(); error.textContent = t('connection'); });
     }
 
-    function clear() {
+    function clear({ keepHistory = false } = {}) {
       check?.abort();
       if (session) finish();
       else reset();
+      if (!keepHistory) activity.clear();
       header.setAttribute('aria-expanded', 'false');
       hide(content, true);
     }
-    return { root, clear, refresh, show, checkKey, stopScreen: () => screen.stop(), focus: () => header.focus({ preventScroll: true }), running: () => Boolean(session) };
+    return { root, clear, refresh, assistantResult, show, checkKey, stopScreen: () => screen.stop(), focus: () => header.focus({ preventScroll: true }), running: () => Boolean(session) };
   }
 
   OCD.livePanel = { createPanel };

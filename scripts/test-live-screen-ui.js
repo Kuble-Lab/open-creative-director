@@ -48,6 +48,7 @@ function installTestMedia() {
     const pc = log.peer = new RTCPeerConnection();
     pc.ontrack = e => { log.voice = e.track; };
     pc.ondatachannel = ({ channel }) => {
+      log.channel = channel;
       channel.onmessage = async event => {
         const msg = JSON.parse(event.data);
         if (msg.event_type !== 'input.video.append') return;
@@ -106,7 +107,66 @@ runBrowserTest('test-live-screen-ui.js', async ({ page, workflow, open }) => {
   const count = await page.evaluate(() => captureTest.frames);
   await screen();
   await page.waitForFunction(before => captureTest.frames > before, {}, count);
+  const tool = (name, args, id) => page.evaluate((name, args, id) => {
+    window.captureTest.channel.send(JSON.stringify({ event_type: 'function_call', name, arguments: args, call_id: id }));
+  }, name, args, id);
+  const activity = text => page.waitForFunction(expected =>
+    document.querySelector('.nv-live-work-line').innerText.includes(expected), {}, text);
+  const nodeCount = () => page.evaluate(() => window.OCDNodes.editor.getGraph().nodes.length);
+  const before = await nodeCount();
+  await page.evaluate(() => captureTest.channel.send(JSON.stringify({ events: [
+    { event_type: 'step.start', step: { type: 'google_search_call' } },
+    { event_type: 'step.start', step: { type: 'google_search_result' } }
+  ] })));
+  await activity('Search results received');
+  await tool('get_context', {}, 'read');
+  await activity('Inspected workflow');
+  await tool('prepare_run', { node_id: 'brief' }, 'prepare');
+  await activity('awaiting approval');
+  await page.waitForSelector('.nv-node.nv-live-target');
+  await tool('dismiss_proposal', {}, 'dismiss');
+  await activity('Proposal discarded');
+  const steps = [
+    { kind: 'text', title: 'A scene', text: 'A small train station' },
+    { kind: 'result', title: 'Finished text', from_step: 1 }
+  ];
+  await tool('insert_workflow', { steps }, 'insert');
+  await activity('nothing started');
+  assert.equal(await nodeCount(), before + 2, 'no preview or submit click is required');
+  assert.equal(await page.$('.nv-live-work .nv-btn-primary'), null);
+  assert(await page.$eval('.nv-canvas-host', el => el.getBoundingClientRect().height > 140));
+  await tool('insert_workflow', { steps }, 'insert');
+  await tool('get_context', {}, 'after-insert');
+  await activity('Inspected workflow');
+  assert.equal(await nodeCount(), before + 2, 'replayed tool call cannot insert a duplicate');
+  assert.equal(await page.$$eval('.nv-node.nv-live-target', nodes => nodes.length), 2);
+  assert(await page.evaluate(() => {
+    const g = window.OCDNodes.editor.getGraph();
+    const [first, second] = g.nodes.slice(-2);
+    return g.edges.some(e => e.from.node === first.id && e.to.node === second.id) && first.params.text === 'A small train station';
+  }));
+  await page.click('.nv-live-links button');
+  await page.waitForFunction(() => document.querySelectorAll('.nv-node.nv-live-target').length === 1);
+  await page.click('.nv-live-work button[aria-expanded]');
+  await page.waitForSelector('.nv-live-history:not(.hidden)');
+  assert((await page.$$eval('.nv-live-history li', rows => rows.length)) >= 5);
+  await page.click('.nv-live-undo');
+  assert.equal(await page.$eval('.nv-live-last', element => element.textContent), 'Last insertion undone');
+  assert.equal(await nodeCount(), before, 'one undo removes the entire insertion');
+  await tool('insert_workflow', { steps }, 'insert-again');
+  await activity('nothing started');
+  assert.equal(await nodeCount(), before + 2);
+  await page.evaluate(() => window.OCDNodes.editor.applyParams('brief', { text: 'Changed manually' }));
+  await page.waitForSelector('.nv-live-undo.hidden');
+  assert.equal(await page.evaluate(() => window.OCDNodes.editor.getGraph().nodes.find(n => n.id === 'brief').params.text), 'Changed manually');
+  await tool('insert_workflow', { steps: [{ kind: 'result', from_step: 2 }] }, 'invalid');
+  await activity('Nothing inserted');
+  assert.equal(await nodeCount(), before + 2);
+  await page.click('.nv-live-expand');
   await page.click('.nv-asst-close');
   await page.waitForFunction(() => [...captureTest.mics, ...captureTest.screens].every(track => track.readyState === 'ended'));
+  await activity('Call ended');
+  await page.click('.nv-live-work .nv-icon-btn');
+  await page.waitForSelector('.nv-live-work.hidden');
   await page.evaluate(() => captureTest.peer.close());
 }).catch(error => { console.error(error); process.exitCode = 1; });

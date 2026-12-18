@@ -50,6 +50,38 @@ async function auth() {
   assert.equal(live.connectionError({ code: 'LIVE_CONNECT', reason: key }), 'connection');
 }
 
+function insertionTests() {
+  const { prepare } = require('../public/nodes/live-workflow');
+  const graph = require('../public/nodes/graph');
+  const assistant = require('../public/nodes/assistant-ui');
+  const reg = graph.indexRegistry(require('../lib/nodes/registry').publicRegistry());
+  const source = graph.addNode(reg, graph.emptyGraph(), 'input.prompt', { x: 0, y: 0, params: { prompt: 'Original' } });
+  const options = { getReg: () => reg, getGraph: () => source.graph, historyRevision: () => 4 };
+  const build = steps => prepare({ steps }, options);
+  const prepared = build([
+    { kind: 'image', title: 'Still', from_node: source.node.id, params: { model: 'not accepted' } },
+    { kind: 'video', title: 'Move', text: 'Pull back', from_step: 1 },
+    { kind: 'result', title: 'Final', from_step: 2 }
+  ]);
+  assert.equal(prepared.revision, 4);
+  assert.equal(prepared.insert.nodes.length, 3);
+  assert.deepEqual(prepared.insert.nodes.map(n => n.params), [{}, { prompt: 'Pull back' }, {}]);
+  const sub = assistant.buildSubgraph(prepared.insert).sub;
+  const added = graph.insertSubgraph(source.graph, sub, { reg, fresh: true });
+  assert.deepEqual(added.skippedLinks, []);
+  assert.equal(added.ids.edges.length, 3);
+  assert.equal(source.graph.nodes.length, 1);
+  assert.equal(added.graph.edges[1].to.port, 'first_frame');
+  assert.equal(added.graph.nodes[0].params.prompt, 'Original');
+  assert.equal(build([{ kind: 'research', text: 'Topic' }, { kind: 'script', text: 'Brief', from_step: 1 },
+    { kind: 'speech', from_step: 2 }]).insert.nodes[1].params.system, 'Brief');
+  for (const rows of [[], Array(9).fill({ kind: 'text' }), [{ kind: 'delete' }], [{ kind: 'result' }],
+    [{ kind: 'image', from_node: 'missing' }], [{ kind: 'text', from_step: 1 }],
+    [{ kind: 'video' }, { kind: 'image', from_step: 1 }], [{ kind: 'text' }, { kind: 'speech', from_step: 2 }]]) {
+    assert.throws(() => build(rows));
+  }
+}
+
 async function protocol() {
   for (const model of [payload.model, 'gemini-live-1']) {
     const calls = [];
@@ -62,7 +94,7 @@ async function protocol() {
     assert.equal(calls[0].data.model, model);
     assert.equal(calls[0].data.store, false);
     assert.equal(calls[0].data.generation_config.speech_config[0].language, 'de-DE');
-    assert.deepEqual(calls[0].data.tools.map(t => t.name || t.type), ['get_context', 'get_research', 'prepare_run', 'draft_request', 'draft_feedback', 'dismiss_proposal', 'google_search']);
+    assert.deepEqual(calls[0].data.tools.map(t => t.name || t.type), ['get_context', 'get_research', 'insert_workflow', 'prepare_run', 'draft_request', 'draft_feedback', 'dismiss_proposal', 'google_search']);
     assert.notEqual(calls[0].data.system_instruction, 'ignore');
     assert.deepEqual(calls[2].data, { offer_sdp: offer });
   }
@@ -135,11 +167,11 @@ function client() {
       addTrack() {}
       createDataChannel(label) {
         assert.equal(label, 'events');
-        return channel = { readyState: 'open', send: body => replies.push(JSON.parse(body)), close() { this.closed = true; } };
+        return channel = { readyState: 'connecting', send: body => replies.push(JSON.parse(body)), close() { this.closed = true; } };
       }
       async createOffer() { return { sdp: offer }; }
       async setLocalDescription(value) { this.localDescription = value; }
-      async setRemoteDescription(value) { assert.deepEqual(value, { type: 'answer', sdp: answer }); channel.onopen(); }
+      async setRemoteDescription(value) { assert.deepEqual(value, { type: 'answer', sdp: answer }); channel.readyState = 'open'; channel.onopen(); }
       close() { this.closed = true; }
     }
   };
@@ -159,6 +191,11 @@ function client() {
     return replies.at(-1);
   };
   return { deps, env, tracks, reasons, replies, captions, proposals, event, tool, media,
+    remote: () => {
+      const events = { label: 'events', readyState: 'open', send: body => replies.push(JSON.parse(body)), close() {} };
+      pc.ondatachannel({ channel: events });
+      return events;
+    },
     change: () => { workflow = 'other'; }, opened: () => open, closed: () => pc.closed && channel.closed };
 }
 
@@ -255,6 +292,18 @@ async function browser() {
     assert.equal(b.proposals.length, 1);
     b.tool('dismiss_proposal');
     assert.equal(b.proposals.at(-1), null);
+    let inserted = 0;
+    b.deps.insertWorkflow = () => { inserted++; return [{ id: 'b', title: 'Fahrt', type: 'video.generate' }]; };
+    const first = b.tool('insert_workflow', { steps: [] }, 'insert');
+    assert(first.result.inserted && !first.result.started);
+    assert.equal(first.result.nodes[0].id, 'b');
+    const replay = b.tool('insert_workflow', { steps: [] }, 'insert');
+    assert.deepEqual(replay, first);
+    assert.equal(inserted, 1);
+    run.active = true;
+    assert.equal(b.tool('insert_workflow', { steps: [] }, 'busy').result.inserted, false);
+    assert.equal(inserted, 1);
+    run.active = false;
     b.tool('draft_request', { text: 'Kürzer' });
     assert.equal(b.proposals.at(-1).text, 'Kürzer');
     assert.equal(b.tool('draft_feedback', { clip_key: 'old', text: 'Nein' }).is_error, true);
@@ -263,9 +312,20 @@ async function browser() {
     for (const source of ['user', 'model']) b.event({ event_type: 'output.transcript.start', transcript_id: source, source });
     for (const source of ['user', 'model', 'user']) b.event({ event_type: 'output.transcript.delta', transcript_id: source, text: source });
     assert.deepEqual(b.captions.map(c => c.text), ['user', 'model', 'useruser']);
+    const remote = b.remote();
+    assert.equal(b.opened(), 1, 'the remote channel must not reset the session clock');
+    remote.onmessage({ data: new TextEncoder().encode(JSON.stringify({ events: [
+      { event_type: 'output.transcript.start', source: 'user', transcript_id: 'two' },
+      { event_type: 'output.transcript.delta', transcript_id: 'two', text: 'Licht' },
+      { event_type: 'function_call', name: 'draft_request', call_id: 'new', arguments: { text: 'Licht ändern' } }
+    ] })).buffer });
+    assert.equal(b.captions.at(-1).text, 'Licht');
+    assert.equal(b.proposals.at(-1).text, 'Licht ändern');
+    remote.onclose();
+    assert(!b.closed(), 'the first channel is still available');
     b.change();
     b.tool('draft_request', { text: 'late' }, 'late');
-    assert.equal(b.proposals.length, 3);
+    assert.equal(b.proposals.length, 4);
     assert(b.closed());
     assert.equal(b.replies.at(-1).event_type, 'interaction.complete');
     assert(b.tracks.every(t => t.stopped));
@@ -304,6 +364,7 @@ async function browser() {
 }
 
 (async () => {
+  insertionTests();
   await auth();
   await screenTests();
   await protocol();
