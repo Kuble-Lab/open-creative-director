@@ -4,6 +4,9 @@
 // channel. The test owns every track and never calls a device or external API.
 const assert = require('node:assert/strict');
 const { runBrowserTest } = require('./support/browser');
+const { makePdf } = require('./support/pdf');
+const path = require('node:path');
+const fs = require('node:fs/promises');
 
 function installTestMedia() {
   const log = window.captureTest = { mics: [], screens: [], frames: 0, deny: false, deniedMic: false, auth: false };
@@ -71,7 +74,7 @@ function installTestMedia() {
   };
 }
 
-runBrowserTest('test-live-screen-ui.js', async ({ page, workflow, open }) => {
+runBrowserTest('test-live-screen-ui.js', async ({ page, workflow, open, temp }) => {
   await page.evaluateOnNewDocument(installTestMedia);
   await page.setViewport({ width: 559, height: 668 });
   await open(await workflow(), 'workflow');
@@ -162,6 +165,35 @@ runBrowserTest('test-live-screen-ui.js', async ({ page, workflow, open }) => {
   await tool('insert_workflow', { steps: [{ kind: 'result', from_step: 2 }] }, 'invalid');
   await activity('Nothing inserted');
   assert.equal(await nodeCount(), before + 2);
+  await tool('insert_workflow', { steps: [
+    { kind: 'file_upload', title: 'File Upload' },
+    { kind: 'read_document', title: 'Read PDF', from_step: 1 }
+  ] }, 'pdf');
+  await activity('Document input added');
+  const file = path.join(temp, 'test-brief.pdf');
+  await fs.writeFile(file, makePdf(['Lake at sunrise', 'A second scene']));
+  const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.nv-live-file')]);
+  assert.equal(chooser.isMultiple(), true);
+  await chooser.accept([file]);
+  await page.waitForFunction(() => window.OCDNodes.editor.getGraph().nodes.some(n =>
+    n.type === 'input.document' && n.params.assets?.[0]?.name === 'test-brief.pdf'));
+  await activity('Document uploaded');
+  await page.evaluate(() => window.OCDNodes.editor.flushSave());
+  assert(await page.evaluate(() => {
+    const graph = window.OCDNodes.editor.getGraph();
+    const [input, reader] = graph.nodes.slice(-2);
+    return input.title === 'File Upload' && input.params.assets[0].type === 'document' && reader.type === 'doc.read' &&
+      graph.edges.some(e => e.from.node === input.id && e.to.node === reader.id && e.to.port === 'documents');
+  }));
+  if (require('../lib/documents').available() === true) {
+    await page.evaluate(() => document.querySelector('.nv-node[data-type="doc.read"] .nv-node-run').click());
+    await page.waitForFunction(() => {
+      const editor = window.OCDNodes.editor;
+      const id = editor.getGraph().nodes.at(-1).id;
+      const result = window.OCDNodes.run.selectedVariant(editor.getState().results, id);
+      return result?.text?.value?.includes('Lake at sunrise') && result.text.value.includes('A second scene');
+    });
+  }
   await page.click('.nv-live-expand');
   await page.click('.nv-asst-close');
   await page.waitForFunction(() => [...captureTest.mics, ...captureTest.screens].every(track => track.readyState === 'ended'));

@@ -10583,5 +10583,6 @@ button.nv-scene-preview:focus-visible {
   padding-bottom: 3px;
 }
 .nv-live-links .nv-btn { flex-shrink: 0; max-width: 240px; overflow: hidden; justify-content: flex-start; }
-.nv-live-work.is-ended .nv-live-links { display: none; }
-.nv-live-undo { color: var(--accent); border-color: var(--accent); }
+.nv-live-work.is-ended .nv-live-links:not(:has(.nv-live-file)) { display: none; }
+.nv-live-undo, .nv-live-links .nv-live-file { color: var(--accent); border-color: var(--accent); }
+.nv-live-file span { overflow: hidden; text-overflow: ellipsis; }

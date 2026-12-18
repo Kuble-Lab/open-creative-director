@@ -31,6 +31,7 @@ async function createFixture(temp, { listen = true } = {}) {
   const { textValue } = require('../../lib/nodes/types');
   const registry = createRegistry();
   require('../../lib/nodes/nodes-basic').registerAll(registry);
+  require('../../lib/nodes/nodes-documents').registerAll(registry);
   const calls = [];
   const workflowIds = [];
   const gates = new Map();

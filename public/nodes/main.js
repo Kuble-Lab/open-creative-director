@@ -343,6 +343,14 @@
       host: runtime.dom.assistantHost,
       activityHost: runtime.dom.activityHost,
       blockLiveInsert: () => Boolean(state.conflict || state.saveState === 'offline' || !state.active || dialogOpen()),
+      pickLiveFile(id) {
+        const node = graphLib.getNode(state.graph, id);
+        if (!['input.document', 'input.image', 'input.video', 'input.audio'].includes(node?.type)) return;
+        const card = runtime.canvas.getCard(id)?.el;
+        const input = card?.querySelector('.nv-asset .nv-file-input');
+        const zone = card?.querySelector('.nv-asset .nv-asset-drop');
+        if (input && zone && !input.disabled && !zone.disabled && !card.querySelector('.nv-asset.is-busy')) zone.click();
+      },
       markLiveNodes(ids) {
         for (const element of liveCards) element.classList.remove('nv-live-target');
         liveCards.clear();
@@ -362,7 +370,11 @@
           const rect = graphLib.boundsOf(state.graph, runtime.canvas.getSizes(), { nodes: ids });
           if (!rect || size.width < 80 || size.height < 80) return;
           // Frame the affected nodes without selecting them or changing the user's selection.
-          runtime.canvas.setViewport(graphLib.fitViewport(rect, size.width, size.height, { padding: 24 }));
+          // The canvas toolbar sits over the lower left corner, where an upload
+          // input normally appears. Leave the picker fully exposed on small screens.
+          const toolbar = runtime.dom.toolbar?.offsetHeight || 0;
+          const availableHeight = Math.max(80, size.height - (toolbar ? toolbar + 12 : 0));
+          runtime.canvas.setViewport(graphLib.fitViewport(rect, size.width, availableHeight, { padding: 24 }));
         });
       },
       help: nodeHelp,

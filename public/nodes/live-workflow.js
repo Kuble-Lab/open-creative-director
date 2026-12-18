@@ -16,9 +16,28 @@
     ['video', ['video.generate', 'prompt', 'prompt']],
     ['speech', ['audio.tts', 'text', 'text']],
     ['music', ['audio.music', 'prompt', 'prompt']],
+    ['file_upload', ['input.document']],
+    ['image_upload', ['input.image']],
+    ['video_upload', ['input.video']],
+    ['audio_upload', ['input.audio']],
+    ['read_document', ['doc.read']],
+    ['explainer', ['explainer.plan', 'brief', 'text']],
     ['result', ['output.result', 'label', 'inputs']]
   ]);
   const clean = (value, length) => typeof value === 'string' ? value.trim().slice(0, length) : '';
+
+  // Choose ports from the actual output type, never from a spoken file name.
+  function destination(kind, textPort, output) {
+    if (kind === 'result') return 'inputs';
+    if (output === 'document[]' && (kind === 'read_document' || kind === 'explainer')) return 'documents';
+    if (output === 'text') return textPort;
+    if (output === 'image' && kind === 'video') return 'first_frame';
+    if (output === 'image' && kind === 'image') return 'images';
+    if (output === 'video' && kind === 'video') return 'ref_videos';
+    if (output === 'video' && kind === 'music') return 'match';
+    if (output === 'audio' && kind === 'video') return 'ref_audios';
+    return null;
+  }
 
   function prepare(args, deps) {
     const steps = args?.steps;
@@ -46,15 +65,15 @@
         if (!old && !step.from_step) throw new Error('Invalid node reference');
         const source = old ? existing.find(n => n.id === old) : nodes[step.from_step - 1];
         const outputs = reg.types.get(source?.type)?.outputs || [];
-        const port = outputs.find(p => !p.hidden && (step.kind === 'result' ||
-          (p.type === 'text' && textPort) || (p.type === 'image' && step.kind === 'video')));
+        const port = outputs.find(p => !p.hidden && destination(step.kind, textPort, p.type));
         if (!source || !port) throw new Error('Incompatible source');
-        const input = step.kind === 'result' ? 'inputs' : port.type === 'image' ? 'first_frame' : textPort;
-        linkedText = port.type === 'text' && step.kind !== 'result';
+        const input = destination(step.kind, textPort, port.type);
+        linkedText = port.type === 'text' && input === param;
         edges.push({ from: old ? { node: old, port: port.id } : { ref: source.ref, port: port.id }, to: { ref, port: input } });
       }
       if (step.kind === 'result' && !step.from_step && !step.from_node) throw new Error('Missing result input');
-      if (text && !linkedText) params[param] = text;
+      // Upload values and paths can come only from the editor's own file picker.
+      if (param && text && !linkedText) params[param] = text;
       if (linkedText && step.kind === 'script' && text) params.system = text;
       nodes.push({ ref, type, label, params });
     }
@@ -78,6 +97,7 @@
     const history = [];
     let currentId = null, targets = [], previous = '', ended = false;
     let insertion = null;
+    const documents = new Map();
     function rememberInsertion(action) {
       insertion = action;
       undo.classList.toggle('hidden', !action);
@@ -105,8 +125,23 @@
     function mark(ids) {
       targets = ids.filter(id => label(id));
       jump.classList.toggle('hidden', !targets.length);
-      links.classList.toggle('hidden', targets.length < 2);
-      links.replaceChildren(...targets.slice(0, 8).map(id => {
+      documents.clear();
+      const uploads = targets.filter(id => {
+        const node = deps.getGraph().nodes.find(item => item.id === id);
+        if (node?.type === 'input.document') documents.set(id, node.params?.assets?.length || 0);
+        return ['input.document', 'input.image', 'input.video', 'input.audio'].includes(node?.type);
+      });
+      links.classList.toggle('hidden', targets.length < 2 && !uploads.length);
+      const choose = uploads.slice(0, 8).map(id => {
+        const text = uploads.length > 1 ? t('chooseFor', { name: label(id) }) : t('chooseFile');
+        const button = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-live-file', title: text },
+          icon('upload', 14), el('span', { text }));
+        button.addEventListener('click', () => {
+          if (currentId === deps.getWorkflowId() && targets.includes(id)) deps.pickLiveFile?.(id);
+        });
+        return button;
+      });
+      links.replaceChildren(...choose, ...targets.slice(0, 8).map(id => {
         const item = el('button', { type: 'button', class: 'nv-btn nv-btn-sm', text: label(id) });
         item.addEventListener('click', () => {
           if (currentId !== deps.getWorkflowId() || !label(id)) return;
@@ -163,7 +198,8 @@
       if (name === 'insert_workflow') {
         if (failed || !result.inserted) return add(t('notInserted'));
         const ids = result.nodes.map(n => n.id);
-        add(t('inserted', { count: ids.length }), ids);
+        const file = result.nodes.some(node => node.type === 'input.document');
+        add(t(file ? 'documentInserted' : 'inserted', { count: ids.length }), ids);
         deps.showLiveNodes?.(ids);
         return;
       }
@@ -185,6 +221,16 @@
     function reconcile() {
       if (insertion && (insertion.revision !== deps.historyRevision() || deps.isRunActive())) rememberInsertion(null);
       if (!currentId || currentId !== deps.getWorkflowId() || !targets.length) return;
+      for (const [id, lastCount] of documents) {
+        const node = deps.getGraph().nodes.find(item => item.id === id);
+        const count = node?.params?.assets?.length || 0;
+        documents.set(id, count);
+        if (count > lastCount) {
+          if (ended) last.textContent = t('documentAdded');
+          else add(t('documentAdded'), targets);
+          break;
+        }
+      }
       if (targets.some(id => !label(id)) && targets.some(id => label(id))) mark(targets);
       if (targets.every(id => !label(id))) {
         if (ended) mark([]);

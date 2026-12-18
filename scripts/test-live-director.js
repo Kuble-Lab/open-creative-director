@@ -75,7 +75,35 @@ function insertionTests() {
   assert.equal(added.graph.nodes[0].params.prompt, 'Original');
   assert.equal(build([{ kind: 'research', text: 'Topic' }, { kind: 'script', text: 'Brief', from_step: 1 },
     { kind: 'speech', from_step: 2 }]).insert.nodes[1].params.system, 'Brief');
-  for (const rows of [[], Array(9).fill({ kind: 'text' }), [{ kind: 'delete' }], [{ kind: 'result' }],
+  const files = build([
+    { kind: 'file_upload', title: 'File Upload', text: '/not-a-file', params: { assets: ['forged'] } },
+    { kind: 'read_document', title: 'Read locally', from_step: 1 },
+    { kind: 'script', text: 'Summarize in German', from_step: 2 },
+    { kind: 'explainer', text: 'Give three examples', from_step: 1 }
+  ]).insert;
+  assert.deepEqual(files.nodes.map(n => n.type), ['input.document', 'doc.read', 'llm.chat', 'explainer.plan']);
+  assert.equal(files.nodes[0].label, 'File Upload');
+  assert.deepEqual(files.nodes[0].params, {}, 'the model cannot select or attach a file');
+  assert.equal(files.nodes[2].params.system, 'Summarize in German');
+  assert.equal(files.nodes[3].params.brief, 'Give three examples');
+  assert.deepEqual(files.edges.map(e => [e.from.port, e.to.port]), [
+    ['documents', 'documents'], ['text', 'prompt'], ['documents', 'documents']
+  ]);
+  const chain = graph.insertSubgraph(source.graph, assistant.buildSubgraph(files).sub, { reg, fresh: true });
+  assert.deepEqual(chain.skippedLinks, []);
+  assert.deepEqual(chain.graph.nodes[1].params.assets, []);
+  const more = prepare({ steps: [{ kind: 'read_document', from_node: chain.graph.nodes[1].id }] },
+    { ...options, getGraph: () => chain.graph });
+  assert.equal(more.insert.edges[0].from.node, chain.graph.nodes[1].id);
+  for (const [kind, target, port] of [['image_upload', 'image', 'images'], ['image_upload', 'video', 'first_frame'],
+    ['video_upload', 'video', 'ref_videos'], ['audio_upload', 'video', 'ref_audios']]) {
+    const pair = build([{ kind, text: 'ignore' }, { kind: target, from_step: 1, text: 'Sample' }]).insert;
+    assert.deepEqual(pair.nodes[0].params, {});
+    assert.equal(pair.edges[0].to.port, port);
+    assert.deepEqual(graph.insertSubgraph(source.graph, assistant.buildSubgraph(pair).sub, { reg, fresh: true }).skippedLinks, []);
+  }
+  for (const rows of [[], [{ kind: 'file_upload' }, { kind: 'image', from_step: 1 }],
+    [{ kind: 'text' }, { kind: 'read_document', from_step: 1 }], Array(9).fill({ kind: 'text' }), [{ kind: 'delete' }], [{ kind: 'result' }],
     [{ kind: 'image', from_node: 'missing' }], [{ kind: 'text', from_step: 1 }],
     [{ kind: 'video' }, { kind: 'image', from_step: 1 }], [{ kind: 'text' }, { kind: 'speech', from_step: 2 }]]) {
     assert.throws(() => build(rows));
@@ -96,6 +124,9 @@ async function protocol() {
     assert.equal(calls[0].data.generation_config.speech_config[0].language, 'de-DE');
     assert.deepEqual(calls[0].data.tools.map(t => t.name || t.type), ['get_context', 'get_research', 'insert_workflow', 'prepare_run', 'draft_request', 'draft_feedback', 'dismiss_proposal', 'google_search']);
     assert.notEqual(calls[0].data.system_instruction, 'ignore');
+    const kinds = calls[0].data.tools.find(t => t.name === 'insert_workflow').parameters.properties.steps.items.properties.kind.enum;
+    for (const kind of ['file_upload', 'read_document', 'explainer', 'image_upload', 'video_upload', 'audio_upload']) assert(kinds.includes(kind));
+    assert.match(calls[0].data.system_instruction, /PDF, TXT or Markdown/);
     assert.deepEqual(calls[2].data, { offer_sdp: offer });
   }
   await assert.rejects(negotiate(payload, { key: '' }), { code: 'LIVE_NO_KEY' });

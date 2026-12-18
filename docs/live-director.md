@@ -21,6 +21,12 @@ Sag zum Beispiel «Erstelle einen Workflow mit einem Prompt für einen See im Mo
 
 Bei wenig Platz bleiben die Gesprächssteuerung unten und der Workflow darüber sichtbar. **Gespräch anzeigen** öffnet die Untertitel, die Recherchefreigabe und den Textchat. **Workflow anzeigen** bringt die Arbeitsfläche zurück. Nach Gesprächsende bleibt der Verlauf bis zum Schliessen der Anzeige, einem neuen Gespräch oder einem Workflow-Wechsel sichtbar.
 
+### Dateien hochladen
+
+Sag «Füge einen PDF-Upload ein, nenne ihn File Upload und verbinde ihn mit Dokumente lesen». Gemini fügt die Eingabe und den Leseschritt direkt ein. Über **Datei wählen** in der Aktivitätsleiste oder **Dateien hinzufügen** im Node wählst du selbst eine oder mehrere Dateien. Du kannst sie auch auf den Node ziehen.
+
+Der Node **Dokument** unterstützt bis zu zehn PDF-, TXT- oder MD-Dateien mit maximal 50 MB pro Datei. **Dokumente lesen** extrahiert Text beim Ausführen lokal. Für ein Erklärvideo kann der Dokument-Eingang auch direkt mit **Erklärvideo planen** verbunden werden. Bilder, Videos und Audio haben eigene Upload-Nodes. Die Sprachwerkzeuge übertragen keine hochgeladenen Dateien an Gemini. Bei einer Bildschirmfreigabe ist der sichtbare Inhalt erkennbar.
+
 ### Wenn der Start scheitert
 
 - Beim Öffnen prüft die App den Schlüssel über Googles Modellliste. Bei HTTP 401 vergleiche den vollständigen Schlüssel mit [Google AI Studio](https://aistudio.google.com/apikey). Neu erstellte Schlüssel können laut [Google](https://aistudio.google.com/docs/api-key) bis zu einer Minute zur Aktivierung benötigen. Wähle dann **Erneut prüfen**. Der Katalogtest prüft die Anmeldung. Erst der Gesprächsstart prüft den Zugriff auf das gewählte Live-Modell.
@@ -53,7 +59,11 @@ Google may bill the operator for sessions (including silence), reasoning and sea
 
 The activity bar above the canvas shows actual tool calls, reported search steps and workflow events. **History** shows up to 30 timestamped entries. Click an affected node name to zoom in or **Show on canvas** to frame the group. On smaller screens, **Show chat** expands the conversation controls and **Show workflow** returns to the canvas.
 
-Try saying “Create a prompt for a lake in the morning mist, then connect an image and a video.” Gemini inserts up to eight linked nodes directly into the open editor per tool call. You can edit them immediately. Use **Undo** while the insertion is the latest change to remove the group in one step. The editor checks connections before inserting. This never starts production. Supported steps include prompt, text, research, script, image, video, speech, music and result. Changes to existing nodes can still be prepared for the text assistant.
+Try saying “Create a prompt for a lake in the morning mist, then connect an image and a video.” Gemini inserts up to eight linked nodes directly into the open editor per tool call. You can edit them immediately. Use **Undo** while the insertion is the latest change to remove the group in one step. The editor checks connections before inserting. This never starts production. Supported steps include prompt, text, research, script, image, video, speech, music, result, file inputs, document reading and explainer planning. Changes to existing nodes can still be prepared for the text assistant.
+
+### Uploads
+
+Ask for a PDF input called “File Upload” connected to “Read documents”. Use **Choose file** in the activity bar or **Add files** on the node. Each document input accepts up to ten PDF, TXT or MD files, up to 50 MB each. Reading text runs locally. A document input can also feed the explainer planner directly. Images, videos and audio use their respective upload nodes. Voice tools cannot select files or send their contents to Gemini. Screen sharing can expose visible content.
 
 ### Technical notes
 
