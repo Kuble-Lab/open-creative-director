@@ -1132,6 +1132,7 @@
       isLive: () => Boolean(live?.running()),
       stopLive: () => live?.clear(),
       refreshLive: () => { if (open) live?.checkKey(); },
+      stopScreen: () => live?.stopScreen(),
       relabel,
       workflowChanged,
       ask,

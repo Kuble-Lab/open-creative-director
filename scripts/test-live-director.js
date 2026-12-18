@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { createIsolatedApp } = require('./support/isolated-app');
-const { negotiate } = require('../lib/nodes/live-director');
+const { checkAccess, negotiate } = require('../lib/nodes/live-director');
+const { createScreen } = require('../public/nodes/live-screen');
 const live = require('../public/nodes/live-director');
 
 const offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
@@ -21,6 +22,32 @@ function provider(calls) {
     assert.equal(url, endpoint + '/test-id:webrtc?auth_token=' + encodeURIComponent(token));
     return Response.json({ answer_sdp: answer, auth_token: token });
   };
+}
+
+const models = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1';
+async function auth() {
+  const unauthenticated = () => Response.json([{ error: { message: 'API key not valid ' + key,
+    status: 'UNAUTHENTICATED', details: [{ reason: 'ACCESS_TOKEN_TYPE_UNSUPPORTED' }] } }], { status: 401 });
+  assert.deepEqual(await checkAccess({ key: '' }), { ready: false, reason: 'key' });
+  assert.deepEqual(await checkAccess({ key, request: async () => unauthenticated() }), { ready: false, reason: 'auth' });
+  assert.deepEqual(await checkAccess({ key, request: async () => { throw new Error(key); } }), { ready: false, reason: 'network' });
+  for (const [status, reason] of [[403, 'access'], [429, 'quota'], [503, 'providerDown'], [400, 'checkFailed']]) {
+    assert.deepEqual(await checkAccess({ key, request: async () => Response.json({ error: { message: key } }, { status }) }), { ready: false, reason });
+  }
+  for (const [index, reason] of ['auth', 'auth', 'signal'].entries()) {
+    const replies = provider([]);
+    let step = 0;
+    await assert.rejects(negotiate(payload, { key, request: async (url, init) => step++ === index ? unauthenticated() : replies(url, init) }),
+      error => error.code === 'LIVE_CONNECT' && error.reason === reason && !JSON.stringify(error).includes(key));
+  }
+  for (const [index, reason] of ['session', 'token', 'signal'].entries()) {
+    const replies = provider([]);
+    let step = 0;
+    await assert.rejects(negotiate(payload, { key, request: async (url, init) => step++ === index ? Response.json({}) : replies(url, init) }),
+      error => error.reason === reason);
+  }
+  assert.equal(live.connectionError({ code: 'LIVE_CONNECT', reason: 'auth' }), 'auth');
+  assert.equal(live.connectionError({ code: 'LIVE_CONNECT', reason: key }), 'connection');
 }
 
 async function protocol() {
@@ -53,8 +80,15 @@ async function permissions() {
   const orig = global.fetch;
   const calls = [];
   const fake = provider(calls);
+  let checks = 0;
   global.fetch = (url, init) => {
     if (String(url).startsWith('http://127.0.0.1:')) return orig(url, init);
+    if (url === models) {
+      assert.equal(init.method, 'GET');
+      assert.equal(init.headers['x-goog-api-key'], key);
+      assert.equal(init.body, undefined);
+      return ++checks === 1 ? Response.json([{ error: { message: key } }], { status: 401 }) : Response.json({ models: [] });
+    }
     assert.ok(String(url).startsWith(endpoint));
     return fake(url, init);
   };
@@ -66,7 +100,10 @@ async function permissions() {
     assert.equal((await post('guest@example.test')).status, 403);
     assert.equal((await post('unrelated@staff.example.com')).status, 404);
     assert.equal((await post(owner, payload, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.equal(checks, 0);
+    assert.deepEqual((await post(owner, { check: true })).body, { ready: false, reason: 'auth' });
     assert.deepEqual((await post(owner, { check: true })).body, { ready: true });
+    assert.equal(checks, 2);
     assert.equal((await post(owner, {})).status, 400);
     assert.equal(calls.length, 0);
     const res = await post(owner);
@@ -88,7 +125,7 @@ function client() {
   const media = (kind) => {
     const track = { kind, enabled: true, stop() { this.stopped = true; } };
     tracks.push(track);
-    return { getTracks: () => [track], getAudioTracks: () => kind === 'audio' ? [track] : [] };
+    return { getTracks: () => [track], getAudioTracks: () => kind === 'audio' ? [track] : [], getVideoTracks: () => kind === 'video' ? [track] : [] };
   };
   const env = {
     addEventListener() {}, removeEventListener() {},
@@ -107,7 +144,7 @@ function client() {
     }
   };
   const deps = {
-    ...payload, workflowId: workflow, share: true, audio: { pause() {} },
+    ...payload, workflowId: workflow, audio: { pause() {} },
     getWorkflowId: () => workflow,
     getGraph: () => ({ nodes: [{ id: 'a', type: 'llm.research', params: { prompt: 'excluded' } }] }),
     getSelection: () => ['a'], historyRevision: () => 12, getRun: () => ({ nodes: {}, active: false, status: 'idle' }),
@@ -125,12 +162,68 @@ function client() {
     change: () => { workflow = 'other'; }, opened: () => open, closed: () => pc.closed && channel.closed };
 }
 
+function screens(b) {
+  const states = [];
+  const video = { readyState: 4, videoWidth: 1920, videoHeight: 1080, async play() {}, pause() {} };
+  b.env.document = { createElement: () => ({
+    getContext: () => ({ drawImage() {} }),
+    toDataURL() { return 'data:image/jpeg;base64,' + (this.width > 720 ? 'x'.repeat(68000) : 'ZGF0YQ=='); }
+  }) };
+  const screen = createScreen({ video, onState: (next, error) => states.push({ next, error }) }, b.env);
+  return { states, video, screen };
+}
+
+async function screenTests() {
+  const b = client();
+  const { states, screen, video } = screens(b);
+  let asked = false;
+  b.env.navigator.mediaDevices.getDisplayMedia = options => {
+    asked = true;
+    assert.deepEqual(options, { video: true, audio: false });
+    return Promise.resolve(b.media('video'));
+  };
+  const first = screen.choose();
+  assert(asked, 'opens the picker in the actual click');
+  await first;
+  assert.equal(states.at(-1).next, 'preview');
+  assert.equal(b.replies.length, 0, 'screen preview never sends frames on its own');
+  assert.equal(screen.frame(65536), 'ZGF0YQ==', 'shrink oversized frames');
+  assert(video.muted);
+  b.tracks[0].onended();
+  assert.equal(screen.frame(), null);
+  assert.equal(video.srcObject, null);
+  let resolve;
+  b.env.navigator.mediaDevices.getDisplayMedia = () => new Promise(done => { resolve = done; });
+  const pending = screen.choose();
+  screen.stop();
+  resolve(b.media('video'));
+  await pending;
+  assert(b.tracks.at(-1).stopped);
+  for (const [name, reason] of [['NotAllowedError', 'screenDenied'], ['NotReadableError', 'screenSystem'], ['InvalidStateError', 'screenFocus']]) {
+    b.env.navigator.mediaDevices.getDisplayMedia = () => Promise.reject({ name });
+    await screen.choose();
+    assert.equal(states.at(-1).error, reason);
+  }
+  delete b.env.navigator.mediaDevices.getDisplayMedia;
+  await screen.choose();
+  assert.equal(states.at(-1).error, 'screenUnavailable');
+  assert.equal(b.tracks.filter(t => t.kind === 'audio').length, 0);
+}
+
 async function browser() {
   const b = client();
+  const { screen, states } = screens(b);
+  b.deps.screen = screen;
+  await screen.choose();
   const session = live.createSession(b.deps, b.env);
   await session.start();
   try {
     assert.equal(b.opened(), 1);
+    assert.equal(states.at(-1).next, 'sending');
+    assert.deepEqual(b.replies[0], { event_type: 'input.video.append', mime_type: 'image/jpeg', data: 'ZGF0YQ==' });
+    b.tracks[0].onended();
+    assert(b.tracks[0].stopped);
+    assert(!b.closed() && !b.tracks[1].stopped, 'ending screen share keeps voice connected');
     session.mute(true);
     assert.equal(b.tracks[1].enabled, false);
     assert.equal(b.tracks[0].enabled, true);
@@ -181,14 +274,27 @@ async function browser() {
 
   const late = client();
   let resolve;
-  late.env.navigator.mediaDevices.getDisplayMedia = () => new Promise(done => { resolve = done; });
+  late.env.navigator.mediaDevices.getUserMedia = () => new Promise(done => { resolve = done; });
   const pending = live.createSession(late.deps, late.env);
   const starting = pending.start();
   pending.stop();
-  resolve(late.media('video'));
+  resolve(late.media('audio'));
   await starting;
   assert(late.tracks[0].stopped);
   assert.equal(late.opened(), 0);
+
+  const voiceOnly = client();
+  delete voiceOnly.env.navigator.mediaDevices.getDisplayMedia;
+  const voice = live.createSession(voiceOnly.deps, voiceOnly.env);
+  await voice.start();
+  assert.equal(voiceOnly.opened(), 1, 'no display API required for voice');
+  voice.stop();
+  for (const [name, reason] of [['NotAllowedError', 'micDenied'], ['NotFoundError', 'micMissing'], ['NotReadableError', 'micBusy']]) {
+    const denied = client();
+    denied.env.navigator.mediaDevices.getUserMedia = async () => { throw { name }; };
+    await live.createSession(denied.deps, denied.env).start();
+    assert.deepEqual(denied.reasons, [reason]);
+  }
 
   const failure = client();
   failure.deps.negotiate = async () => { throw Object.assign(new Error(), { code: 'LIVE_NO_KEY' }); };
@@ -198,6 +304,8 @@ async function browser() {
 }
 
 (async () => {
+  await auth();
+  await screenTests();
   await protocol();
   await permissions();
   await browser();

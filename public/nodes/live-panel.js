@@ -17,17 +17,16 @@
     const model = el('select', { class: 'nv-input nv-select', 'aria-label': t('model') },
       el('option', { value: 'gemini-live-duplex-1', text: 'Gemini Live Duplex 1' }),
       el('option', { value: 'gemini-live-1', text: 'Gemini Live 1' }));
-    const share = el('input', { type: 'checkbox' });
     const research = el('input', { type: 'checkbox' });
     const allow = el('label', { class: 'nv-live-option' }, research, t('research'));
-    const screen = el('label', { class: 'nv-live-option' }, share, t('share'));
     const action = (key, symbol, handler) => el('button', {
       type: 'button', class: 'nv-btn nv-btn-primary nv-live-action', onclick: handler
     }, icon(symbol, 17), el('span', { text: t(key) }));
     const start = action('start', 'microphone', begin);
     const setup = el('div', { class: 'nv-live-stack hidden' },
-      el('label', { class: 'nv-live-model' }, el('span', { text: t('model') }), model), screen, start, note(t('notice')));
+      el('label', { class: 'nv-live-model' }, el('span', { text: t('model') }), model), start, note(t('notice')));
     const configure = action('configure', 'key', async () => {
+      screen.stop();
       configure.disabled = true;
       try {
         if (!(await deps.configureGemini())) error.textContent = t('settingsFailed');
@@ -38,8 +37,10 @@
       }
     });
     const retry = button('retry', checkKey);
+    const studio = el('a', { class: 'nv-live-studio', href: 'https://aistudio.google.com/apikey', target: '_blank',
+      rel: 'noopener noreferrer', text: t('studio') });
     const info = el('p', { class: 'nv-live-note', role: 'status' });
-    const gate = el('div', { class: 'nv-live-stack' }, info, configure, retry);
+    const gate = el('div', { class: 'nv-live-stack' }, info, configure, row(studio, retry));
     start.disabled = true;
     const state = el('span', { role: 'status', class: 'nv-live-status' });
     const timer = el('span', { class: 'nv-live-time' });
@@ -49,18 +50,79 @@
     const listen = button('listen', () => audio.play().then(() => hide(listen, true)).catch(() => {}));
     const user = note(), bot = note(), run = note();
     const proposal = el('div', { class: 'nv-live-proposal hidden' });
-    const active = el('div', { class: 'nv-live-stack hidden' }, row(state, timer), row(muted, stop, listen), allow, user, bot, run, proposal);
+    const active = el('div', { class: 'nv-live-stack hidden' }, row(state, timer), row(muted, stop, listen));
+    const details = el('div', { class: 'nv-live-stack hidden' }, allow, user, bot, run, proposal);
     const error = el('p', { role: 'alert', class: 'nv-live-error' });
-    const content = el('div', { id: 'live-setup', class: 'nv-live-content hidden' }, gate, setup, active, error, audio);
+    const video = el('video', { class: 'nv-live-preview hidden', muted: true, playsinline: true, 'aria-label': t('screenPreview') });
+    const screenAction = button('pickScreen', () => {
+      if (screenState === 'idle') screen.choose();
+      else screen.stop();
+    });
+    const screenInfo = el('p', { class: 'nv-live-note', role: 'status' });
+    const copyLink = button('copyLink', async () => {
+      const id = deps.getWorkflowId();
+      if (!id) return;
+      const url = global.location.origin + global.location.pathname + '#w=' + encodeURIComponent(id) + '&assistant=1';
+      try {
+        await global.navigator.clipboard.writeText(url);
+        copyLink.textContent = t('copied');
+      } catch { screenInfo.textContent = url; }
+    });
+    const screenBox = el('div', { class: 'nv-live-screen hidden' }, row(screenAction, copyLink), video, screenInfo);
+    const content = el('div', { id: 'live-setup', class: 'nv-live-content hidden' }, gate, error, setup, active, screenBox, details, audio);
     header.setAttribute('aria-controls', content.id);
     const root = el('section', { class: 'nv-live' }, header, content);
     let session = null, isMuted = false, pending = null;
-    let workflowId = null, check = null;
+    let workflowId = null, check = null, connected = false, screenState = 'idle';
+    const screen = OCD.liveScreen.createScreen({
+      video,
+      onState(next, problem) {
+        screenState = next;
+        showScreen(problem);
+        paintStatus();
+      }
+    }, global);
+
+    function paintStatus() {
+      if (!connected) return;
+      const sharing = screenState === 'sending';
+      state.textContent = t(isMuted ? (sharing ? 'mutedSharing' : 'muted') : (sharing ? 'sharing' : 'listening'));
+    }
+
+    function showScreen(problem) {
+      const available = screen.available();
+      const picked = ['preparing', 'preview', 'sending'].includes(screenState);
+      const selecting = screenState === 'selecting';
+      hide(video, !picked);
+      hide(screenAction, !available);
+      hide(copyLink, available && !problem);
+      copyLink.textContent = t('copyLink');
+      screenAction.textContent = t(picked ? (connected ? 'endShare' : 'endPreview') :
+        selecting ? 'cancelShare' : connected ? 'share' : 'pickScreen');
+      screenAction.classList.toggle('nv-btn-danger-ghost', picked);
+      const hint = problem || (!available ? 'screenUnavailable' : selecting ? 'screenSelecting' :
+        screenState === 'sending' ? 'screenSending' :
+        screenState === 'preparing' ? 'screenPreparing' : picked ? (connected ? 'screenPreparing' : 'screenLocal') : '');
+      screenInfo.textContent = hint ? t(hint) : '';
+      screenInfo.classList.toggle('nv-live-error', Boolean(problem));
+      if (picked || problem) screenBox.scrollIntoView?.({ block: 'nearest' });
+    }
+
+    function showAccessProblem(reason) {
+      const admin = Boolean(deps.canConfigureGemini?.());
+      const keyIssue = ['key', 'auth', 'access'].includes(reason);
+      const msg = !admin && keyIssue ? 'adminKey' : reason;
+      gateState(msg, admin && keyIssue, reason !== 'forbidden' && !(admin && reason === 'key'));
+      hide(screenBox, reason === 'forbidden');
+      if (reason !== 'forbidden') showScreen();
+    }
+
     function gateState(message, canSetUp = false, canRetry = false) {
       hide(setup, true);
       start.disabled = true;
       info.textContent = t(message);
       hide(configure, !canSetUp);
+      hide(studio, !canSetUp);
       hide(retry, !canRetry);
       hide(gate, false);
     }
@@ -72,22 +134,22 @@
       const controller = new AbortController();
       check = controller;
       error.textContent = '';
+      screen.stop();
+      hide(screenBox, true);
       gateState('checking');
       // Opening the assistant never requests microphone or screen access.
       OCD.api.startLive(id, { check: true }, controller.signal).then(result => {
         if (controller.signal.aborted || deps.getWorkflowId() !== id) return;
-        if (!result.ready) {
-          const admin = Boolean(deps.canConfigureGemini?.());
-          gateState(admin ? 'key' : 'adminKey', admin, !admin);
-          return;
-        }
+        if (!result.ready) return showAccessProblem(result.reason || 'key');
+        hide(screenBox, false);
+        showScreen();
         hide(gate, true);
         hide(setup, false);
         content.scrollTop = 0;
         start.disabled = false;
       }).catch(errorInfo => {
         if (!controller.signal.aborted && deps.getWorkflowId() === id) {
-          gateState(errorInfo.status === 403 ? 'forbidden' : 'checkFailed', false, errorInfo.status !== 403);
+          showAccessProblem(errorInfo.status === 403 ? 'forbidden' : errorInfo.code === 'RATE_LIMITED' ? 'rate' : 'checkFailed');
         }
       });
     }
@@ -112,7 +174,7 @@
       session?.mute(isMuted);
       muted.textContent = t(isMuted ? 'unmute' : 'mute');
       muted.setAttribute('aria-pressed', String(isMuted));
-      state.textContent = t(isMuted ? (share.checked ? 'mutedSharing' : 'muted') : (share.checked ? 'sharing' : 'listening'));
+      paintStatus();
     }
 
     function propose(value) {
@@ -150,19 +212,27 @@
 
     function reset(reason = '') {
       session = null;
+      connected = false;
+      screen.stop();
       workflowId = null;
       header.disabled = false;
       root.classList.remove('is-live');
       hide(setup, false);
       hide(gate, true);
       hide(active, true);
-      share.checked = research.checked = false;
+      hide(screenBox, false);
+      hide(details, true);
+      research.checked = false;
       propose(null);
       user.textContent = bot.textContent = run.textContent = timer.textContent = '';
       error.textContent = reason ? t(reason) : '';
       content.scrollTop = 0;
       OCD.timelineUi?.current()?.liveEnded?.();
-      if (reason === 'key') checkKey();
+      if (['key', 'auth', 'access', 'forbidden'].includes(reason)) {
+        error.textContent = '';
+        showAccessProblem(reason);
+      }
+      if (['micDenied', 'micBusy', 'micMissing', 'micFailed', 'micTimeout', 'unsupported', 'transport', 'signal'].includes(reason)) hide(copyLink, false);
     }
 
     function begin() {
@@ -174,7 +244,9 @@
       hide(active, false);
       hide(listen, true);
       root.classList.add('is-live');
-      state.textContent = t('connecting');
+      state.textContent = t('requestMic');
+      content.scrollTop = 0;
+      hide(screenBox, true);
       isMuted = false;
       muted.disabled = true;
       muted.textContent = t('mute');
@@ -184,7 +256,8 @@
         return current?.workflowId === workflowId ? current : null;
       };
       session = OCD.liveDirector.createSession({
-        workflowId, model: model.value, lang: deps.getLang(), share: share.checked, audio,
+        workflowId, model: model.value, lang: deps.getLang(), screen, audio,
+        onConnecting() { state.textContent = t('connecting'); },
         timeline, propose, getResearch: deps.getResearch, allowResearch: () => research.checked,
         getGraph: deps.getGraph, getSelection: deps.getSelection,
         getRun: deps.getRun, historyRevision: deps.historyRevision,
@@ -197,7 +270,11 @@
         onEnd: reset,
         onOpen() {
           muted.disabled = false;
-          state.textContent = t(share.checked ? 'sharing' : 'listening');
+          connected = true;
+          hide(screenBox, false);
+          hide(details, false);
+          showScreen();
+          paintStatus();
           timer.textContent = '00:00';
           refresh();
         },
@@ -216,7 +293,7 @@
       header.setAttribute('aria-expanded', 'false');
       hide(content, true);
     }
-    return { root, clear, refresh, show, checkKey, focus: () => header.focus({ preventScroll: true }), running: () => Boolean(session) };
+    return { root, clear, refresh, show, checkKey, stopScreen: () => screen.stop(), focus: () => header.focus({ preventScroll: true }), running: () => Boolean(session) };
   }
 
   OCD.livePanel = { createPanel };

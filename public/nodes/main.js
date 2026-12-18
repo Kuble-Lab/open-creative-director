@@ -375,6 +375,7 @@
       modelStore: { read: () => lsGet(LS_ASSISTANT_MODEL) || '', write: (model) => lsSet(LS_ASSISTANT_MODEL, model) }
     });
     global.addEventListener('oc:empty-chat', event => event.detail.append(chatAssistantButton()));
+    global.addEventListener('oc:settings-opening', () => runtime.assistant.stopScreen());
     global.addEventListener('oc:settings-closed', () => runtime.assistant.refreshLive());
     bus.on('workflow:open', () => runtime.assistant.workflowChanged());
     bus.on('workflow:close', () => runtime.assistant.workflowChanged());

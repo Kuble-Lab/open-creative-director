@@ -826,6 +826,7 @@ async function loadSettingsAccess() {
 }
 
 async function openSettingsModal(tab, focusKey) {
+  window.dispatchEvent(new Event('oc:settings-opening'));
   resetSettingsDelete();
   resetAdminDelete();
   resetUserDelete();

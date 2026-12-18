@@ -489,8 +489,9 @@ function harness(lang = 'de', options = {}) {
   const OCD = { ui, api, graph: graphLib, run: runLib, bus };
   if (options.live) {
     OCD.liveDirector = options.live;
+    OCD.liveScreen = require('../public/nodes/live-screen');
     api.startLive = options.checkLive || (async () => ({ ready: true }));
-    vm.runInNewContext(read('public/nodes/live-panel.js'), { window: { OCDNodes: OCD }, AbortController });
+    vm.runInNewContext(read('public/nodes/live-panel.js'), { window: { OCDNodes: OCD, removeEventListener() {}, addEventListener() {} }, AbortController });
   }
   const reg2 = { types: new Map([...reg.types]) };
   const panel = assistant.createAssistant({
@@ -575,13 +576,13 @@ function harness(lang = 'de', options = {}) {
 async function testLiveEntry() {
   for (const lang of ['de', 'en', 'es']) {
     const live = { createSession: () => assert.fail('No automatic use of the microphone') };
-    let ready = false, configured = 0;
+    let ready = false, configured = 0, reason = 'key';
     const h = harness(lang, {
       live,
       checkLive: async (id, request) => {
         assert.equal(id, 'wf-1');
         assert.deepEqual({ ...request }, { check: true });
-        return { ready };
+        return { ready, reason };
       },
       deps: { canConfigureGemini: () => true, configureGemini: async () => { configured++; return true; } }
     });
@@ -597,6 +598,12 @@ async function testLiveEntry() {
     button('configure').fire('click');
     await tick();
     assert.equal(configured, 1);
+    reason = 'auth';
+    h.panel.refreshLive();
+    await tick();
+    assert(visible(button('retry')) && visible(button('configure')) && !visible(button('start')));
+    assert(h.host.textContent.includes(h.T('nodes.live.auth')));
+    assert(h.host.textContent.includes(h.T('nodes.live.screenUnavailable')));
     ready = true;
     h.panel.refreshLive();
     await tick();
@@ -651,7 +658,7 @@ async function testLivePanel() {
     assert(!h.panel.isLive(), 'opening the panel never activates the microphone');
     click('start');
     assert(h.panel.isLive());
-    assert(!hooks.share && !hooks.allowResearch());
+    assert(hooks.screen && !hooks.screen.available() && !hooks.allowResearch());
     click('mute');
     assert.equal(muted, true);
     click('unmute');

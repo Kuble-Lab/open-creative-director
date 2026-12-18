@@ -79,13 +79,27 @@
     };
   }
 
+  const providerErrors = new Set(['auth', 'access', 'quota', 'modelUnavailable', 'session', 'token', 'signal', 'providerDown', 'network', 'timeout', 'checkFailed']);
+  function connectionError(error) {
+    if (error.code === 'LIVE_CONNECT' && providerErrors.has(error.reason)) return error.reason;
+    if (error.code === 'LIVE_NO_KEY') return 'key';
+    if (error.code === 'RATE_LIMITED') return 'rate';
+    if (error.status === 403 || error.code === 'FORBIDDEN') return 'forbidden';
+    return 'connection';
+  }
+
+  function microphoneError(error) {
+    return ({ NotFoundError: 'micMissing', NotReadableError: 'micBusy', NotAllowedError: 'micDenied',
+      SecurityError: 'micDenied', AbortError: 'micBusy' })[error?.name] || 'micFailed';
+  }
+
   function createSession(deps, env = window) {
-    const { workflowId, model, lang, share, audio } = deps;
+    const { workflowId, model, lang, screen, audio } = deps;
     const controller = new AbortController();
     const streams = [];
     const calls = new Map();
     const readCaption = captions();
-    let pc, channel, timer, clock, started;
+    let pc, channel, timer, clock, started, disconnect;
     const stopped = () => controller.signal.aborted;
     const current = () => !stopped() && deps.getWorkflowId() === workflowId;
     const send = (event) => {
@@ -97,6 +111,8 @@
       controller.abort();
       clearTimeout(timer);
       clearInterval(clock);
+      clearTimeout(disconnect);
+      screen?.stop();
       env.removeEventListener('pagehide', close);
       for (const stream of streams) stream.getTracks().forEach(track => track.stop());
       try { send({ event_type: 'interaction.complete' }); } catch { /* already disconnected */ }
@@ -107,7 +123,20 @@
       deps.onEnd(reason);
     }
     const close = () => stop();
-    const failed = () => stop('connection');
+    const failed = () => stop('transport');
+    function sendScreen() {
+      if (!current() || !screen || channel?.readyState !== 'open' || channel.bufferedAmount > 32768) return;
+      try {
+        const data = screen.frame(pc.sctp?.maxMessageSize);
+        if (!data) return;
+        send({ event_type: 'input.video.append', mime_type: 'image/jpeg', data });
+        screen.sent();
+      } catch {
+        // A screen problem must not disconnect the microphone or the conversation.
+        screen.stop('screenFailed');
+      }
+    }
+
     const mute = (muted) => {
       for (const stream of streams) stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
     };
@@ -133,7 +162,11 @@
       if (caption) deps.onCaption(caption);
       if (event.event_type === 'interaction.completed' ||
           (event.event_type === 'interaction.status_update' && event.status === 'completed')) return close();
-      if (['error', 'interaction.failed', 'interaction.requires_reconnection'].includes(event.event_type)) return failed();
+      if (event.event_type === 'interaction.requires_reconnection') return stop('reconnect');
+      if (['error', 'interaction.failed'].includes(event.event_type)) {
+        const code = event.error?.code || event.code;
+        return stop(code === 429 || code === 'RESOURCE_EXHAUSTED' ? 'quota' : 'sessionEnded');
+      }
       if (event.event_type !== 'function_call') return;
       const { name, call_id: id } = event;
       if (!id || typeof id !== 'string' || typeof name !== 'string' || id.length > 256 || name.length > 100) return;
@@ -156,28 +189,31 @@
 
     async function start() {
       const devices = env.navigator.mediaDevices;
-      if (!devices?.getUserMedia || !env.RTCPeerConnection || (share && !devices.getDisplayMedia)) return stop('unsupported');
+      if (!devices?.getUserMedia || !env.RTCPeerConnection || env.isSecureContext === false) return stop('unsupported');
       env.addEventListener('pagehide', close);
       try {
-        // Display capture needs transient user activation. Never request system audio.
-        if (share) await capture(devices.getDisplayMedia({ audio: false, video: { frameRate: { ideal: 1, max: 1 } } }));
-        await capture(devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }));
-      } catch {
-        return stop('permission');
+        timer = setTimeout(() => stop('micTimeout'), 30000);
+        const mic = await capture(devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }));
+        clearTimeout(timer);
+        if (!mic.getAudioTracks().length) return stop('micMissing');
+      } catch (error) {
+        return stop(microphoneError(error));
       }
       if (!current()) return close();
       try {
+        deps.onConnecting?.();
         timer = setTimeout(failed, 35000);
         pc = new env.RTCPeerConnection();
-        // Offer audio first even when the display picker had to run first.
-        for (const stream of [...streams].reverse()) for (const track of stream.getTracks()) pc.addTrack(track, stream);
+        for (const stream of streams) for (const track of stream.getAudioTracks()) pc.addTrack(track, stream);
         pc.ontrack = ({ track }) => {
           if (!current() || track.kind !== 'audio') return;
           audio.srcObject = new env.MediaStream([track]);
           audio.play().catch(() => { if (current()) deps.onBlocked(); });
         };
         pc.onconnectionstatechange = () => {
-          if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) failed();
+          clearTimeout(disconnect);
+          if (pc.connectionState === 'disconnected' && !stopped()) disconnect = setTimeout(failed, 6000);
+          if (['failed', 'closed'].includes(pc.connectionState)) failed();
         };
         channel = pc.createDataChannel('events');
         channel.onclose = failed;
@@ -190,26 +226,29 @@
           clearTimeout(timer);
           started = Date.now();
           deps.onOpen();
+          sendScreen();
           // Reconfirm after ten minutes. A muted session also incurs usage.
           clock = setInterval(() => {
             if (!current()) return close();
             const elapsed = Math.floor((Date.now() - started) / 1000);
             if (elapsed >= 600) return stop('limit');
             deps.onTime(elapsed);
+            sendScreen();
           }, 1000);
         };
         await pc.setLocalDescription(await pc.createOffer());
         if (!current()) return close();
         const { answer } = await deps.negotiate(workflowId, { model, lang, offer: pc.localDescription.sdp }, controller.signal);
         if (!current()) return close();
-        await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+        try { await pc.setRemoteDescription({ type: 'answer', sdp: answer }); }
+        catch { stop('signal'); }
       } catch (error) {
-        stop(({ LIVE_NO_KEY: 'key', RATE_LIMITED: 'rate', FORBIDDEN: 'forbidden' })[error.code] || 'connection');
+        stop(connectionError(error));
       }
     }
 
     return { start, stop: close, mute };
   }
 
-  return { createSession, context, handleTool, captions };
+  return { createSession, context, handleTool, captions, connectionError, microphoneError };
 });
