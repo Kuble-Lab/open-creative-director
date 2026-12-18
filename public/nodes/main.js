@@ -92,6 +92,7 @@
     const run = runtime.runController;
     const titleOf = (id) => run.inspectorApi.titleOf(id);
     OCD.timelineUi.open({
+      assistant: runtime.assistant,
       workflowId: state.workflow.id,
       nodeId,
       workflowName: () => (state.workflow && state.workflow.name) || '',
@@ -322,6 +323,14 @@
       adoptServerEdit: (edit, id) => runtime.adoptServerEdit(edit, id),
       startRun: (request) => runtime.runController.startRun(request),
       isRunActive: () => Boolean(runtime.runController.getRunState().active),
+      getRun: () => runtime.runController.getRunState(),
+      getResearch: (id) => {
+        const plan = runtime.runController.getPlan()?.nodes?.[id];
+        const variant = OCD.run.selectedVariant(state.results, id);
+        if (!variant || state.dirtyContent || state.conflict || !plan || ['invalid', 'stale', 'forced'].includes(plan.status)) return null;
+        return { notes: variant.notes?.value, sources: variant.sources?.value,
+          entryId: OCD.run.variantInfo(state.results, id)?.entryId };
+      },
       plan: () => api.plan(state.workflow.id, { mode: 'all', force: false }),
       showNodes,
       getLang: currentLang,

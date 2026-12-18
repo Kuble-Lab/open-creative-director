@@ -354,6 +354,7 @@
     let open = false;
     let nextId = 1;
     let budget = null;
+    let live = null;
     let chosenModel = ''; // the model picked in the panel since the page loaded
 
     const access = () => (typeof window !== 'undefined' ? window.OCAccess : null);
@@ -382,6 +383,8 @@
     /* ----- frame ----- */
 
     function build() {
+      live?.clear();
+      live = null;
       host.textContent = '';
       for (const key of Object.keys(view)) delete view[key];
       shown.clear();
@@ -402,7 +405,19 @@
       const modelSelect = el('select', { class: 'nv-input nv-select nv-asst-model-select', 'aria-label': T('nodes.assistant.modelLabel'), title: T('nodes.assistant.modelTitle') });
       const modelRow = el('div', { class: 'nv-asst-modelrow hidden' }, el('span', { class: 'nv-asst-model-label', text: T('nodes.assistant.model') }), modelSelect);
       const foot = el('footer', { class: 'nv-asst-foot' }, modelRow, form, hint);
-      host.append(head, budgetLine, list, foot);
+      host.append(head, budgetLine);
+      if (OCD.livePanel && !restricted()) {
+        live = OCD.livePanel.createPanel(deps, text => {
+          const draft = [input.value, text].filter(Boolean).join('\n');
+          if (draft.length > LIMITS.question) return false;
+          input.value = draft;
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+          return true;
+        });
+        host.append(live.root);
+      }
+      host.append(list, foot);
       Object.assign(view, { head, fresh, close, budgetLine, list, input, send, form, hint, modelRow, modelSelect });
       modelSelect.addEventListener('change', () => {
         const wanted = modelSelect.value;
@@ -1050,6 +1065,7 @@
     function startOver() {
       const current = thread();
       if (!current || current.busy) return;
+      live?.clear();
       current.messages = [];
       current.draft = '';
       paintAll();
@@ -1061,6 +1077,7 @@
     function setOpen(next, options = {}) {
       if (next && !deps.getWorkflowId()) next = false;
       const changed = open !== next;
+      if (!next) live?.clear();
       open = next;
       host.classList.toggle('is-open', open);
       if (open) {
@@ -1079,6 +1096,7 @@
 
     // Another workflow is open (or none): the panel shows that conversation.
     function workflowChanged() {
+      live?.clear();
       if (!deps.getWorkflowId()) {
         if (open) setOpen(false);
         return;
@@ -1087,7 +1105,7 @@
     }
 
     for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, () => {
-      if (open) repaintCards();
+      if (open) { live?.refresh(); repaintCards(); }
     });
 
     build();
@@ -1097,6 +1115,8 @@
       close: (options) => setOpen(false, options),
       toggle: (options) => setOpen(!open, options),
       isOpen: () => open,
+      isLive: () => Boolean(live?.running()),
+      stopLive: () => live?.clear(),
       relabel,
       workflowChanged,
       ask,

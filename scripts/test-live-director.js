@@ -1,0 +1,205 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { createIsolatedApp } = require('./support/isolated-app');
+const { negotiate } = require('../lib/nodes/live-director');
+const live = require('../public/nodes/live-director');
+
+const offer = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
+const payload = { offer, lang: 'de', model: 'gemini-live-duplex-1' };
+const key = 'fake-test-live-setting';
+const answer = 'v=0\r\ns=answer';
+const token = 'fake/token?';
+const endpoint = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
+function provider(calls) {
+  return async (url, init) => {
+    calls.push({ url, headers: init.headers, data: JSON.parse(init.body) });
+    assert.equal(init.method, 'POST');
+    if (url === endpoint) return Response.json({ id: 'test-id' });
+    if (url === endpoint + '/test-id/auth_tokens') return Response.json({ auth_token: token });
+    assert.equal(url, endpoint + '/test-id:webrtc?auth_token=' + encodeURIComponent(token));
+    return Response.json({ answer_sdp: answer, auth_token: token });
+  };
+}
+
+async function protocol() {
+  for (const model of [payload.model, 'gemini-live-1']) {
+    const calls = [];
+    const result = await negotiate({ ...payload, model, tools: ['ignore'], system_instruction: 'ignore' }, { key, request: provider(calls) });
+    assert.deepEqual(result, { answer });
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].headers['x-goog-api-key'], key);
+    assert.equal(calls[1].headers['x-goog-api-key'], key);
+    assert.equal(calls[2].headers['x-goog-api-key'], undefined);
+    assert.equal(calls[0].data.model, model);
+    assert.equal(calls[0].data.store, false);
+    assert.equal(calls[0].data.generation_config.speech_config[0].language, 'de-DE');
+    assert.deepEqual(calls[0].data.tools.map(t => t.name || t.type), ['get_context', 'get_research', 'prepare_run', 'draft_request', 'draft_feedback', 'dismiss_proposal', 'google_search']);
+    assert.notEqual(calls[0].data.system_instruction, 'ignore');
+    assert.deepEqual(calls[2].data, { offer_sdp: offer });
+  }
+  await assert.rejects(negotiate(payload, { key: '' }), { code: 'LIVE_NO_KEY' });
+  for (const bad of [{ model: 'other' }, { lang: '__proto__' }, { lang: {} }, { offer: 'x'.repeat(66000) }, { offer: 'v=0' }]) {
+    await assert.rejects(negotiate({ ...payload, ...bad }, { key, request: provider([]) }), { code: 'INVALID_REQUEST' });
+  }
+  await assert.rejects(negotiate(payload, { key, request: () => { throw new Error(key + token); } }),
+    e => e.code === 'LIVE_CONNECT' && !e.message.includes(key) && !e.message.includes(token));
+}
+
+async function permissions() {
+  const owner = 'owner@staff.example.com';
+  const iso = await createIsolatedApp({ env: { GEMINI_API_KEY: key, INTERNAL_EMAIL_DOMAINS: 'staff.example.com' } });
+  const orig = global.fetch;
+  const calls = [];
+  const fake = provider(calls);
+  global.fetch = (url, init) => {
+    if (String(url).startsWith('http://127.0.0.1:')) return orig(url, init);
+    assert.ok(String(url).startsWith(endpoint));
+    return fake(url, init);
+  };
+  try {
+    await iso.listen();
+    const create = await iso.request('/api/workflows', { method: 'POST', as: owner, json: { name: 'Live' } });
+    const id = create.body.workflow.id;
+    const post = (as, json = payload, headers = {}) => iso.request('/api/workflows/' + id + '/assistant/live', { as, method: 'POST', json, headers });
+    assert.equal((await post('guest@example.test')).status, 403);
+    assert.equal((await post('unrelated@staff.example.com')).status, 404);
+    assert.equal((await post(owner, payload, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.deepEqual((await post(owner, { check: true })).body, { ready: true });
+    assert.equal((await post(owner, {})).status, 400);
+    assert.equal(calls.length, 0);
+    const res = await post(owner);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.body, { answer });
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    for (let i = 0; i < 3; i++) assert.equal((await post(owner)).status, 200);
+    assert.equal((await post(owner)).status, 429);
+    assert.equal(calls.length, 12);
+  } finally {
+    global.fetch = orig;
+    await iso.cleanup();
+  }
+}
+
+function client() {
+  const replies = [], tracks = [], proposals = [], captions = [], reasons = [];
+  let workflow = 'workflow', pc, channel, open = 0;
+  const media = (kind) => {
+    const track = { kind, enabled: true, stop() { this.stopped = true; } };
+    tracks.push(track);
+    return { getTracks: () => [track], getAudioTracks: () => kind === 'audio' ? [track] : [] };
+  };
+  const env = {
+    addEventListener() {}, removeEventListener() {},
+    navigator: { mediaDevices: { getUserMedia: async () => media('audio'), getDisplayMedia: async () => media('video') } },
+    RTCPeerConnection: class {
+      constructor() { pc = this; }
+      addTrack() {}
+      createDataChannel(label) {
+        assert.equal(label, 'events');
+        return channel = { readyState: 'open', send: body => replies.push(JSON.parse(body)), close() { this.closed = true; } };
+      }
+      async createOffer() { return { sdp: offer }; }
+      async setLocalDescription(value) { this.localDescription = value; }
+      async setRemoteDescription(value) { assert.deepEqual(value, { type: 'answer', sdp: answer }); channel.onopen(); }
+      close() { this.closed = true; }
+    }
+  };
+  const deps = {
+    ...payload, workflowId: workflow, share: true, audio: { pause() {} },
+    getWorkflowId: () => workflow,
+    getGraph: () => ({ nodes: [{ id: 'a', type: 'llm.research', params: { prompt: 'excluded' } }] }),
+    getSelection: () => ['a'], historyRevision: () => 12, getRun: () => ({ nodes: {}, active: false, status: 'idle' }),
+    timeline: () => ({ liveContext: () => ({ seconds: 14 }), draftFeedback: id => id === 'clip' }),
+    propose: value => proposals.push(value), onCaption: row => captions.push(row),
+    negotiate: async (id, body, signal) => { assert.equal(id, workflow); assert.deepEqual(body, payload); assert.ok(!signal.aborted); return { answer }; },
+    onOpen: () => open++, onEnd: reason => reasons.push(reason), onTime() {}
+  };
+  const event = data => channel.onmessage({ data: JSON.stringify(data) });
+  const tool = (name, args = {}, id = name) => {
+    event({ event_type: 'function_call', call_id: id, name, arguments: args });
+    return replies.at(-1);
+  };
+  return { deps, env, tracks, reasons, replies, captions, proposals, event, tool, media,
+    change: () => { workflow = 'other'; }, opened: () => open, closed: () => pc.closed && channel.closed };
+}
+
+async function browser() {
+  const b = client();
+  const session = live.createSession(b.deps, b.env);
+  await session.start();
+  try {
+    assert.equal(b.opened(), 1);
+    session.mute(true);
+    assert.equal(b.tracks[1].enabled, false);
+    assert.equal(b.tracks[0].enabled, true);
+    session.mute(false);
+    const info = b.tool('get_context');
+    assert.equal(info.result.timeline.seconds, 14);
+    assert.equal(info.result.nodes[0].selected, true);
+    assert(!JSON.stringify(info).includes('excluded'));
+    const read = () => live.handleTool(b.deps, 'get_research', { node_id: 'a' });
+    b.deps.allowResearch = () => false;
+    assert.equal(read().available, false);
+    b.deps.allowResearch = () => true;
+    b.deps.getResearch = () => ({ notes: 'Research notes', sources: 'source', entryId: 'e1', secret: 'excluded' });
+    const run = b.deps.getRun();
+    b.deps.getRun = () => run;
+    run.nodes.a = { status: 'running' };
+    assert.equal(read().available, false);
+    run.nodes.a = { status: 'done', entryId: 'e2' };
+    assert.equal(read().available, false);
+    run.nodes.a.entryId = 'e1';
+    assert.deepEqual(read(), { available: true, node_id: 'a', notes: 'Research notes', sources: 'source' });
+    assert.equal(live.handleTool(b.deps, 'get_research', { node_id: 'other' }).available, false);
+    assert(b.tool('get_research', { node_id: 'a' }).result.available);
+    b.deps.allowResearch = () => false;
+    assert(!b.tool('get_research', { node_id: 'a' }).result.available, 'repeated call checks current consent');
+    assert.equal(b.tool('prepare_run', { node_id: 'missing' }).is_error, true);
+    assert.equal(b.tool('prepare_run', { node_id: 'a' }, 'run').result.started, false);
+    b.tool('prepare_run', { node_id: 'a' }, 'run');
+    assert.equal(b.proposals.length, 1);
+    b.tool('dismiss_proposal');
+    assert.equal(b.proposals.at(-1), null);
+    b.tool('draft_request', { text: 'Kürzer' });
+    assert.equal(b.proposals.at(-1).text, 'Kürzer');
+    assert.equal(b.tool('draft_feedback', { clip_key: 'old', text: 'Nein' }).is_error, true);
+    assert.equal(b.tool('draft_feedback', { clip_key: 'clip', text: 'Ja' }, 'feedback').result.sent, false);
+    assert.equal(b.tool('delete_workflow').is_error, true);
+    for (const source of ['user', 'model']) b.event({ event_type: 'output.transcript.start', transcript_id: source, source });
+    for (const source of ['user', 'model', 'user']) b.event({ event_type: 'output.transcript.delta', transcript_id: source, text: source });
+    assert.deepEqual(b.captions.map(c => c.text), ['user', 'model', 'useruser']);
+    b.change();
+    b.tool('draft_request', { text: 'late' }, 'late');
+    assert.equal(b.proposals.length, 3);
+    assert(b.closed());
+    assert.equal(b.replies.at(-1).event_type, 'interaction.complete');
+    assert(b.tracks.every(t => t.stopped));
+  } finally { session.stop(); }
+  assert.deepEqual(b.reasons, ['']);
+
+  const late = client();
+  let resolve;
+  late.env.navigator.mediaDevices.getDisplayMedia = () => new Promise(done => { resolve = done; });
+  const pending = live.createSession(late.deps, late.env);
+  const starting = pending.start();
+  pending.stop();
+  resolve(late.media('video'));
+  await starting;
+  assert(late.tracks[0].stopped);
+  assert.equal(late.opened(), 0);
+
+  const failure = client();
+  failure.deps.negotiate = async () => { throw Object.assign(new Error(), { code: 'LIVE_NO_KEY' }); };
+  await live.createSession(failure.deps, failure.env).start();
+  assert.deepEqual(failure.reasons, ['key']);
+  assert(failure.tracks.every(t => t.stopped));
+}
+
+(async () => {
+  await protocol();
+  await permissions();
+  await browser();
+  console.log('test-live-director.js: ok');
+})().catch(error => { console.error(error); process.exitCode = 1; });

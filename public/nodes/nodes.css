@@ -10277,3 +10277,70 @@ button.nv-scene-preview:focus-visible {
 .nv-vcmp-key { position: absolute; z-index: 2; top: 50%; width: 10px; height: 10px; padding: 0; border: 1px solid #101827; background: #ffe4ad; transform: translate(-50%, -50%) rotate(45deg); cursor: ew-resize; touch-action: none; }
 .nv-vcmp-key.is-selected, .nv-vcmp-key:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .nv-vcmp-bar.is-subtitles { background: #57436b; border-color: #a48cbd; }
+
+/* Live direction. Keep the text assistant available during a call. */
+.nv-live {
+  flex: none;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  color: var(--text);
+}
+.nv-live-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nv-live-toggle::after {
+  content: '+';
+  margin-left: auto;
+}
+.nv-live-toggle[aria-expanded="true"]::after { content: '−'; }
+.nv-live-toggle:disabled { opacity: 1; cursor: default; }
+.nv-live.is-live .nv-live-toggle::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.nv-live-content {
+  padding: 0 12px 10px;
+  max-height: min(350px, 40dvh);
+  overflow: auto;
+}
+.nv-live-stack, .nv-live-proposal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.nv-live-row, .nv-live-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.nv-live-status { color: var(--accent); }
+.nv-live-time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.nv-live-note, .nv-live-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.nv-live-error:not(:empty) { margin-top: 8px; color: var(--accent); }
+.nv-live-note:empty, .nv-live-error:empty, .nv-live .hidden { display: none; }
+.nv-live-stack > .nv-live-note:nth-of-type(-n+2) { max-height: 5.8em; overflow-y: auto; }
+.nv-live-proposal {
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+.nv-live-proposal .nv-live-note { color: var(--text); max-height: 7em; overflow-y: auto; }
+.nv-live-end { color: var(--accent); }

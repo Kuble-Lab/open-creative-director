@@ -140,6 +140,7 @@
   }
 
   function setActive(active) {
+    if (!active) runtime.assistant?.stopLive?.();
     state.active = active;
     runtime.dom.root.classList.toggle('hidden', !active);
     document.documentElement.classList.toggle('nv-active', active);
@@ -162,6 +163,7 @@
 
   // The Design App view replaces topbar and editor body inside the same layer (#app=<id>).
   function setAppMode(on) {
+    if (on) runtime.assistant?.stopLive?.();
     runtime.dom.root.classList.toggle('is-appview', on);
     runtime.dom.appView.classList.toggle('hidden', !on);
     if (!on && runtime.appView) runtime.appView.close();
@@ -169,6 +171,7 @@
 
   async function route() {
     const target = parseHash();
+    if (state.workflow && target?.id !== state.workflow.id) runtime.assistant?.stopLive?.();
     if (!target || (target.view !== 'editor' && target.view !== 'app')) {
       if (state.active) {
         flushSave({ keepalive: true }).catch(() => {});

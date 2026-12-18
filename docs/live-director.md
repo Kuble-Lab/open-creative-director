@@ -1,0 +1,38 @@
+# Live-Regie / Live direction
+
+## Deutsch
+
+1. Lege einen [Gemini-API-Schlüssel](https://aistudio.google.com/apikey) in den Einstellungen unter **Dienste** oder als `GEMINI_API_KEY` auf dem Server ab. Verwende einen WebRTC-Browser über HTTPS oder auf localhost.
+2. Öffne **Nodes → Workflow → Assistent → Live-Regie**. Wähle Gemini Live Duplex 1 für überlappende Gespräche oder Gemini Live 1 für mehrsprachige Gespräche. Die Sprache folgt der Oberfläche. Duplex ist auf Englisch optimiert.
+3. Aktiviere bei Bedarf die Bildschirmfreigabe. Klicke auf **Mit Mikrofon starten**. Wähle beim Teilen möglichst nur das gewünschte Fenster aus. Eine Kamera und der Systemton werden nicht angefordert.
+4. Frage etwa «Welche Schritte laufen gerade?» oder «Recherchiere, wer Inkling testen kann.» Während der Recherche kannst du das Briefing präzisieren. Für einen bestehenden Recherche-Node wähle genau diesen Node aus und aktiviere **Ausgewählte Recherchen mit Google teilen**. Frage dann nach dem Ergebnis. Die Freigabe gilt während dieser Sitzung für den jeweils ausgewählten Recherche-Node. Die App übergibt maximal 5000 Zeichen Notizen und 2500 Zeichen Quellen.
+5. Für eine Änderung am Workflow übernimm den Entwurf ins Textfeld und prüfe ihn vor dem Senden. Einen vorgeschlagenen Lauf startest du über den angezeigten Knopf. Bei kostenpflichtigen Schritten erscheint die Kostenabfrage auch bei eingeschalteter automatischer Freigabe.
+6. Öffne während des Gesprächs die Timeline. Bitte um einen Feedbackentwurf zum aktuellen Clip. Prüfe den Text beim Clip, bevor du ihn abschickst. Bei einem Clipwechsel muss Gemini die Position neu abfragen.
+
+**Beenden** beendet die Live-Sitzung. Das geschieht auch beim Schliessen des Assistenten, beim Wechsel des Workflows, beim Beenden der Bildschirmfreigabe und nach zehn Minuten. Ein bereits gestarteter Workflow läuft weiter. Du kannst ihn mit der Stoppfunktion des Editors abbrechen.
+
+### Daten und Kosten
+
+Google verarbeitet den Mikrofonton und bei Freigabe das Bildschirmbild. Über Werkzeugaufrufe kann Gemini Node-IDs, Typen, Titel, Auswahl, Laufstatus und die aktuelle Clipposition lesen. Prompts, andere Ergebnisse und Dateien werden nicht als Canvas-Kontext gesendet. Sichtbare Inhalte sind bei der Bildschirmfreigabe erkennbar. Stummschalten lässt die Sitzung und eine aktive Bildschirmfreigabe weiterlaufen.
+
+Der Browser zeigt laufende Untertitel. Die App speichert sie nicht als Chatverlauf. Übernommene Entwürfe unterliegen beim Senden den üblichen Speicherregeln. Der Server verwendet `store: false`. Prüfe die [Google-Bedingungen](https://ai.google.dev/gemini-api/terms) vor dem Einsatz mit vertraulichen Inhalten.
+
+Sitzung, Hintergrundverarbeitung und Suche können beim Google-Konto Kosten auslösen, auch während Gesprächspausen. Die Live-Kosten sind im Workflow-Budget nicht enthalten. Daher steht die Funktion im lokalen Betrieb sowie für interne Personen und Admins bereit. Gäste und Teilnehmende haben keinen Zugang. Der Server lässt fünf Verbindungsversuche je Person und Minute zu. Das Zehn-Minuten-Limit ist ein Timer im Browser, keine serverseitige Kostenobergrenze.
+
+## English
+
+Configure `GEMINI_API_KEY` in the server environment or Settings. Open a workflow in **Nodes → Assistant → Live direction** in a WebRTC browser on HTTPS or localhost. Choose **Gemini Live Duplex 1** for overlapping conversation (optimized for English) or **Gemini Live 1** for multilingual work. The app uses the interface language. Screen sharing is optional. Start with the microphone and approve the browser prompts.
+
+Ask about the current selection, research a topic with Google Search or discuss the current timeline clip. To share existing research, enable **Share selected research with Google** during the call and select exactly one research node. The permission follows the selection. Ask for the result when ready. The client sends up to 5000 characters of notes and 2500 of sources. Workflow instructions and clip feedback are drafts. Submit them manually. A proposed node run requires a click and the initial cost dialog for paid steps even when automatic approval is enabled.
+
+Google receives audio and any shared screen. Tools can read node IDs, types, titles, selection, run status and current clip position. No raw node parameters or asset files are included in the context. Captions stay in memory. The server uses `store: false`. Muting leaves the session and screen share active. End the call to release both. Closing the assistant, changing workflows, ending the screen share or reaching the ten-minute client timer also ends the call. Stop running production jobs separately in the editor.
+
+Google may bill the operator for sessions (including silence), reasoning and searches outside workflow budgets. The feature is available locally and to internal users and admins. The server limits connection attempts to five per person per minute. The client timer is not a billing cap.
+
+### Technical notes
+
+The server creates an interaction and a scoped token, exchanges the SDP offer and returns only the answer. Audio, optional video and the events channel use WebRTC between the browser and Google. The server key and the interaction token stay on the server. A disconnect requires a fresh call. The app never switches models automatically.
+
+- [Live Interactions API](https://aistudio.google.com/docs/live-api/live-interactions)
+- [Duplex limitations](https://aistudio.google.com/docs/live-api/duplex#limitations)
+- [Pricing](https://aistudio.google.com/docs/pricing)

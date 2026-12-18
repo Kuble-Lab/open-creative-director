@@ -344,6 +344,15 @@ class FakeNode {
     return this._text + this.children.map((kid) => kid.textContent).join('');
   }
 
+  replaceChildren(...kids) {
+    this.textContent = '';
+    this.append(...kids);
+  }
+
+  dispatchEvent(event) {
+    return this.fire(event.type);
+  }
+
   addEventListener(type, fn) {
     (this.listeners[type] = this.listeners[type] || []).push(fn);
   }
@@ -412,6 +421,7 @@ function fakeUi(T) {
       if (key === 'class') node.className = value;
       else if (key === 'text') node.textContent = value;
       else if (key === 'dataset') Object.assign(node.dataset, value);
+      else if (key === 'onclick') node.addEventListener('click', value);
       else if (key === 'disabled') node.disabled = Boolean(value);
       else if (key === 'title') node.title = String(value);
       else node.setAttribute(key, value === true ? '' : value);
@@ -477,6 +487,11 @@ function harness(lang = 'de', options = {}) {
   const history = historyLib.createHistory();
   const host = new FakeNode('aside');
   const OCD = { ui, api, graph: graphLib, run: runLib, bus };
+  if (options.live) {
+    OCD.liveDirector = options.live;
+    api.startLive = async () => ({ ready: true });
+    vm.runInNewContext(read('public/nodes/live-panel.js'), { window: { OCDNodes: OCD }, AbortController });
+  }
   const reg2 = { types: new Map([...reg.types]) };
   const panel = assistant.createAssistant({
     OCD,
@@ -555,6 +570,68 @@ function harness(lang = 'de', options = {}) {
     view.input().fire('input');
   };
   return { T, ui, host, panel, calls, queue, state, view, answerWith, failWith, type, bus, reg: reg2 };
+}
+
+async function testLivePanel() {
+  for (const lang of ['de', 'en', 'es']) {
+    let hooks, stopped = 0, muted;
+    const live = {
+      createSession(options) {
+        hooks = options;
+        return { start: async () => hooks.onOpen(), stop() { stopped++; hooks.onEnd(); }, mute(value) { muted = value; } };
+      }
+    };
+    const h = harness(lang, { live, deps: { getRun: () => ({ active: false, status: 'idle' }) } });
+    const click = key => {
+      const label = h.T('nodes.live.' + key);
+      assert(!label.includes('nodes.live.'));
+      const target = h.host.all('button').find(btn => btn.textContent === label);
+      assert(target, label);
+      target.fire('click');
+    };
+    h.panel.open();
+    h.host.querySelector('.nv-live-toggle').fire('click');
+    await tick();
+    click('start');
+    assert(h.panel.isLive());
+    assert(!hooks.share && !hooks.allowResearch());
+    click('mute');
+    assert.equal(muted, true);
+    click('unmute');
+    assert.equal(muted, false);
+    h.type('A');
+    hooks.propose({ kind: 'request', text: 'B' });
+    assert.equal(h.view.input().value, 'A');
+    click('copy');
+    assert.equal(h.view.input().value, 'A\nB');
+    assert.equal(h.calls.ask.length, 0);
+    const offer = () => hooks.propose({ kind: 'run', id: h.state.graph.nodes[0].id, revision: h.state.revision, label: 'Test' });
+    offer();
+    h.state.revision++;
+    click('review');
+    assert.equal(h.calls.starts.length, 0, 'stale run rejected');
+    offer();
+    click('discard');
+    assert.equal(h.calls.starts.length, 0);
+    offer();
+    click('review');
+    assert.equal(h.calls.starts.length, 1);
+    assert.equal(h.calls.starts[0].manualApproval, true);
+    assert.equal(h.calls.starts[0].mode, 'node');
+    click('stop');
+    assert(!h.panel.isLive());
+    click('start');
+    h.panel.close();
+    assert.equal(stopped, 2);
+    h.panel.open();
+    h.host.querySelector('.nv-live-toggle').fire('click');
+    await tick();
+    click('start');
+    h.state.workflowId = 'wf-2';
+    h.panel.workflowChanged();
+    assert.equal(stopped, 3);
+    assert(!h.panel.isLive());
+  }
 }
 
 async function testControllerBasics() {
@@ -1637,6 +1714,7 @@ function testWiring() {
   await testToolCards();
   await testAssistantWorkflowIntegration();
   await testActionApi();
+  await testLivePanel();
   await testControllerBasics();
   await testModelChoice();
   await testEscapeAndKeys();

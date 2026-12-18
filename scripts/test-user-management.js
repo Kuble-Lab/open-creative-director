@@ -307,6 +307,7 @@ const FOREIGN_WORKFLOW_ROUTES = (id) => [
   ['POST', `/api/workflows/${id}/runs/plan`, { mode: 'all' }],
   ['POST', `/api/workflows/${id}/runs`, { mode: 'all' }],
   ['POST', `/api/workflows/${id}/assistant`, { question: 'Hallo', canvas: { nodes: [], edges: [] } }],
+  ['POST', `/api/workflows/${id}/assistant/live`, {}],
   ['POST', `/api/workflows/${id}/assistant/actions/act-x`, {}],
   ['DELETE', `/api/workflows/${id}/assistant/actions/act-x`],
   ['GET', `/api/workflows/${id}/runs`],

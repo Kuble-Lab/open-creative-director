@@ -1480,7 +1480,7 @@
       return ui.confirmDialog({ title: T('nodes.run.confirmAll.title'), message: T('nodes.run.confirmAll.free'), confirmLabel: T('nodes.run.confirmAll.start') });
     }
 
-    async function startRun({ mode, nodeIds, force, nodeId, items, itemGroups, strictItems, retry, again = false }) {
+    async function startRun({ mode, nodeIds, force, nodeId, items, itemGroups, strictItems, retry, again = false, manualApproval = false }) {
       const st = S();
       if (!st.workflow || !st.reg) return;
       if (runState.active || starting) {
@@ -1535,7 +1535,7 @@
           return;
         }
         const autoLimit = readAutoLimit(autoStorage());
-        if (info.needsConfirm && autoApproves(info, autoLimit)) {
+        if (info.needsConfirm && !manualApproval && autoApproves(info, autoLimit)) {
           // started without the question: the limit of the run is the person's amount, a step above it stops the run and asks;
           // a step without a price does not stop it (requireKnownPrices false), or every such step would ask again
           info.approved = { maxUsd: autoLimit, requireKnownPrices: false };
