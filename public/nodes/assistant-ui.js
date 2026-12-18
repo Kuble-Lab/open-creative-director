@@ -388,7 +388,7 @@
       host.textContent = '';
       for (const key of Object.keys(view)) delete view[key];
       shown.clear();
-      const title = el('h2', { class: 'nv-asst-title' }, icon('sparkle', 16), el('span', { text: T('nodes.assistant.title') }));
+      const title = el('h2', { class: 'nv-asst-title' }, icon('assistant', 18), el('span', { text: T('nodes.assistant.title') }));
       const fresh = el('button', { type: 'button', class: 'nv-btn nv-btn-sm nv-asst-new', title: T('nodes.assistant.newTitle') }, icon('refresh', 13), el('span', { class: 'nv-btn-text', text: T('nodes.assistant.new') }));
       fresh.setAttribute('aria-label', T('nodes.assistant.newTitle'));
       fresh.addEventListener('click', startOver);
@@ -477,6 +477,10 @@
     function paintSend() {
       const current = thread();
       const busy = Boolean(current && current.busy);
+      if (view.fresh) {
+        view.fresh.classList.toggle('hidden', !current?.messages.length);
+        view.fresh.disabled = busy;
+      }
       if (view.send) view.send.disabled = busy || !view.input.value.trim();
       if (view.input) view.input.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
@@ -565,16 +569,18 @@
       view.input.value = current.draft || '';
       autosize();
       paintSend();
-      scrollDown();
+      if (current.messages.length) scrollDown();
+      else view.list.scrollTop = 0;
     }
 
     function emptyState() {
       const box = el('div', { class: 'nv-asst-empty' });
-      box.append(el('div', { class: 'nv-asst-mark' }, icon('sparkle', 22)), el('p', { class: 'nv-asst-intro', text: T('nodes.assistant.intro') }), el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.introSafe') }));
+      box.append(el('h3', { class: 'nv-asst-text-title' }, icon('llm', 16), el('span', { text: T('nodes.assistant.textTitle') })), el('p', { class: 'nv-asst-intro', text: T('nodes.assistant.intro') }), el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.introSafe') }));
       if (restricted()) box.append(el('p', { class: 'nv-asst-safe', text: T('nodes.assistant.budgetNote') }));
       const list = el('div', { class: 'nv-asst-suggest' }, el('span', { class: 'nv-asst-suggest-title', text: T('nodes.assistant.suggestTitle') }));
+      const group = deps.getGraph()?.nodes?.length ? 'suggest' : 'first';
       for (const index of [1, 2, 3]) {
-        const text = T(`nodes.assistant.suggest.${index}`);
+        const text = T(`nodes.assistant.${group}.${index}`);
         const chip = el('button', { type: 'button', class: 'nv-asst-chip', text });
         chip.addEventListener('click', () => ask(text));
         list.append(chip);
@@ -1065,7 +1071,6 @@
     function startOver() {
       const current = thread();
       if (!current || current.busy) return;
-      live?.clear();
       current.messages = [];
       current.draft = '';
       paintAll();
@@ -1082,9 +1087,14 @@
       host.classList.toggle('is-open', open);
       if (open) {
         if (changed) paintAll();
+        if (changed || (options.voiceControls && !live?.running())) live?.show();
         paintBudget();
         paintModels();
-        if (options.focus !== false) view.input.focus({ preventScroll: true });
+        if (options.focus !== false) {
+          // Keep the software keyboard from covering the voice controls on a phone.
+          if (live && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px), (pointer: coarse)').matches) live.focus();
+          else view.input.focus({ preventScroll: true });
+        }
       }
       if (changed && deps.onToggle) deps.onToggle(open, options);
     }
@@ -1092,6 +1102,7 @@
     function relabel() {
       build();
       paintAll();
+      if (open) live?.show();
     }
 
     // Another workflow is open (or none): the panel shows that conversation.
@@ -1101,7 +1112,10 @@
         if (open) setOpen(false);
         return;
       }
-      if (open) paintAll();
+      if (open) {
+        paintAll();
+        live?.show();
+      }
     }
 
     for (const event of ['graph', 'sse', 'reconcile']) OCD.bus.on(event, () => {
@@ -1117,6 +1131,7 @@
       isOpen: () => open,
       isLive: () => Boolean(live?.running()),
       stopLive: () => live?.clear(),
+      refreshLive: () => { if (open) live?.checkKey(); },
       relabel,
       workflowChanged,
       ask,

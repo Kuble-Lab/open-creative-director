@@ -117,6 +117,39 @@
     });
   }
 
+  // The chat and node editor share one shortcut. Its label states when a new workflow
+  // will be created. Returning to the chat keeps the button tied to the latest workflow.
+  let chatEntry;
+  function chatAssistantButton() {
+    if (!chatEntry) {
+      const button = ui.el('button', { type: 'button', class: 'workflow-assistant-entry' });
+      const label = ui.el('span');
+      button.append(ui.icon('assistant', 18), label);
+      function refresh() {
+        const id = lsGet(LS_LAST) || '';
+        button.dataset.workflow = id;
+        label.textContent = ui.T(id ? 'nodes.assistant.openLast' : 'nodes.assistant.createNew');
+      }
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        rememberReturnHash(global.location.hash);
+        if (button.dataset.workflow) return navigate(button.dataset.workflow, { assistant: true });
+        button.disabled = true;
+        try {
+          await createWorkflow({ withAssistant: true });
+        } catch (error) {
+          global.setStatus?.(ui.T('nodes.toast.createFailed', { error: error.message }));
+        } finally {
+          button.disabled = false;
+        }
+      });
+      bus.on('workflow:open', refresh);
+      chatEntry = { button, refresh };
+    }
+    chatEntry.refresh();
+    return chatEntry.button;
+  }
+
   /* ---------- boot ---------- */
 
   function installHashGuard() {
@@ -335,10 +368,14 @@
       showNodes,
       getLang: currentLang,
       onToggle: setAssistantOpen,
+      canConfigureGemini: () => !global.OCAccess?.isActive() || Boolean(global.OCAccess.me()?.isAdmin),
+      configureGemini: () => global.openSettingsModal('services', 'GEMINI_API_KEY'),
       // the language models of the chat (app.js), and the choice of this person in this browser (lsGet / lsSet guard the storage)
       getModelChoices: () => (global.OCBrain ? global.OCBrain.choices() : null),
       modelStore: { read: () => lsGet(LS_ASSISTANT_MODEL) || '', write: (model) => lsSet(LS_ASSISTANT_MODEL, model) }
     });
+    global.addEventListener('oc:empty-chat', event => event.detail.append(chatAssistantButton()));
+    global.addEventListener('oc:settings-closed', () => runtime.assistant.refreshLive());
     bus.on('workflow:open', () => runtime.assistant.workflowChanged());
     bus.on('workflow:close', () => runtime.assistant.workflowChanged());
     ui.onModelChange(onModelCapabilities);
@@ -394,6 +431,9 @@
       if (document.visibilityState === 'visible') recheckPlan();
     });
     global.addEventListener('focus', recheckPlan);
+    global.matchMedia?.('(max-width: 700px)').addEventListener?.('change', event => {
+      if (event.matches && state.active && state.workflow && !state.graph.nodes.length) runtime.makeRoomForFit();
+    });
     global.addEventListener('resize', () => runtime.canvas && runtime.canvas.relayout());
     global.addEventListener('hashchange', route);
 

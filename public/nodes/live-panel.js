@@ -13,7 +13,7 @@
     const note = (text = '') => el('p', { class: 'nv-live-note', text });
     const hide = (node, hidden) => node.classList.toggle('hidden', hidden);
     const header = el('button', { type: 'button', class: 'nv-live-toggle', 'aria-expanded': 'false' },
-      icon('audio', 16), el('span', { text: t('title') }));
+      icon('microphone', 17), el('span', { text: t('title') }), icon('chevron-down', 15, 'nv-live-chevron'));
     const model = el('select', { class: 'nv-input nv-select', 'aria-label': t('model') },
       el('option', { value: 'gemini-live-duplex-1', text: 'Gemini Live Duplex 1' }),
       el('option', { value: 'gemini-live-1', text: 'Gemini Live 1' }));
@@ -21,8 +21,26 @@
     const research = el('input', { type: 'checkbox' });
     const allow = el('label', { class: 'nv-live-option' }, research, t('research'));
     const screen = el('label', { class: 'nv-live-option' }, share, t('share'));
-    const start = button('start', begin, true);
-    const setup = el('div', { class: 'nv-live-stack' }, model, note(t('notice')), screen, start);
+    const action = (key, symbol, handler) => el('button', {
+      type: 'button', class: 'nv-btn nv-btn-primary nv-live-action', onclick: handler
+    }, icon(symbol, 17), el('span', { text: t(key) }));
+    const start = action('start', 'microphone', begin);
+    const setup = el('div', { class: 'nv-live-stack hidden' },
+      el('label', { class: 'nv-live-model' }, el('span', { text: t('model') }), model), screen, start, note(t('notice')));
+    const configure = action('configure', 'key', async () => {
+      configure.disabled = true;
+      try {
+        if (!(await deps.configureGemini())) error.textContent = t('settingsFailed');
+      } catch {
+        error.textContent = t('settingsFailed');
+      } finally {
+        configure.disabled = false;
+      }
+    });
+    const retry = button('retry', checkKey);
+    const info = el('p', { class: 'nv-live-note', role: 'status' });
+    const gate = el('div', { class: 'nv-live-stack' }, info, configure, retry);
+    start.disabled = true;
     const state = el('span', { role: 'status', class: 'nv-live-status' });
     const timer = el('span', { class: 'nv-live-time' });
     const muted = button('mute', toggleMute);
@@ -33,29 +51,60 @@
     const proposal = el('div', { class: 'nv-live-proposal hidden' });
     const active = el('div', { class: 'nv-live-stack hidden' }, row(state, timer), row(muted, stop, listen), allow, user, bot, run, proposal);
     const error = el('p', { role: 'alert', class: 'nv-live-error' });
-    const content = el('div', { class: 'nv-live-content hidden' }, setup, active, error, audio);
+    const content = el('div', { id: 'live-setup', class: 'nv-live-content hidden' }, gate, setup, active, error, audio);
+    header.setAttribute('aria-controls', content.id);
     const root = el('section', { class: 'nv-live' }, header, content);
     let session = null, isMuted = false, pending = null;
     let workflowId = null, check = null;
-    header.addEventListener('click', () => {
-      const expand = header.getAttribute('aria-expanded') !== 'true';
-      header.setAttribute('aria-expanded', String(expand));
-      hide(content, !expand);
+    function gateState(message, canSetUp = false, canRetry = false) {
+      hide(setup, true);
+      start.disabled = true;
+      info.textContent = t(message);
+      hide(configure, !canSetUp);
+      hide(retry, !canRetry);
+      hide(gate, false);
+    }
+
+    function checkKey() {
+      const id = deps.getWorkflowId();
+      if (!id || session || header.getAttribute('aria-expanded') !== 'true') return;
       check?.abort();
-      if (!expand) return;
-      error.textContent = '';
       const controller = new AbortController();
       check = controller;
-      start.disabled = true;
-      // Check the workflow and key before requesting access to a microphone or screen.
-      OCD.api.startLive(deps.getWorkflowId(), { check: true }, controller.signal).then(result => {
-        if (controller.signal.aborted) return;
-        start.disabled = !result.ready;
-        if (!result.ready) error.textContent = t('key');
+      error.textContent = '';
+      gateState('checking');
+      // Opening the assistant never requests microphone or screen access.
+      OCD.api.startLive(id, { check: true }, controller.signal).then(result => {
+        if (controller.signal.aborted || deps.getWorkflowId() !== id) return;
+        if (!result.ready) {
+          const admin = Boolean(deps.canConfigureGemini?.());
+          gateState(admin ? 'key' : 'adminKey', admin, !admin);
+          return;
+        }
+        hide(gate, true);
+        hide(setup, false);
+        content.scrollTop = 0;
+        start.disabled = false;
       }).catch(errorInfo => {
-        if (!controller.signal.aborted) error.textContent = t(errorInfo.status === 403 ? 'forbidden' : 'connection');
+        if (!controller.signal.aborted && deps.getWorkflowId() === id) {
+          gateState(errorInfo.status === 403 ? 'forbidden' : 'checkFailed', false, errorInfo.status !== 403);
+        }
       });
+    }
+
+    function show() {
+      header.setAttribute('aria-expanded', 'true');
+      hide(content, false);
+      content.scrollTop = 0;
+      checkKey();
+    }
+
+    header.addEventListener('click', () => {
+      if (session) return;
+      if (header.getAttribute('aria-expanded') !== 'true') return show();
+      clear();
     });
+
     function finish() { session?.stop(); }
 
     function toggleMute() {
@@ -105,6 +154,7 @@
       header.disabled = false;
       root.classList.remove('is-live');
       hide(setup, false);
+      hide(gate, true);
       hide(active, true);
       share.checked = research.checked = false;
       propose(null);
@@ -112,6 +162,7 @@
       error.textContent = reason ? t(reason) : '';
       content.scrollTop = 0;
       OCD.timelineUi?.current()?.liveEnded?.();
+      if (reason === 'key') checkKey();
     }
 
     function begin() {
@@ -165,7 +216,7 @@
       header.setAttribute('aria-expanded', 'false');
       hide(content, true);
     }
-    return { root, clear, refresh, running: () => Boolean(session) };
+    return { root, clear, refresh, show, checkKey, focus: () => header.focus({ preventScroll: true }), running: () => Boolean(session) };
   }
 
   OCD.livePanel = { createPanel };

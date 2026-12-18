@@ -13,7 +13,7 @@
 
   /* ---------- workflow operations ---------- */
 
-  async function createWorkflow() {
+  async function createWorkflow({ withAssistant = false } = {}) {
     try {
       const base = ui.T('nodes.workflow.untitled');
       const names = new Set(state.workflows.map((workflow) => workflow.name));
@@ -23,12 +23,14 @@
       state.workflows.unshift({ id: payload.workflow.id, name: payload.workflow.name, folder: payload.workflow.folder || null, updatedAt: payload.workflow.updatedAt, updatedBy: payload.workflow.updatedBy, nodeCount: 0, app: { enabled: false }, ...sharingFields(payload.workflow) });
       runtime.workflowList.setData({ workflows: state.workflows });
       reloadListForTeams();
-      navigate(payload.workflow.id);
+      navigate(payload.workflow.id, { assistant: withAssistant });
+      if (withAssistant) return;
       setTimeout(() => {
         runtime.dom.name.focus();
         runtime.dom.name.select();
       }, 400);
     } catch (error) {
+      if (withAssistant) throw error;
       ui.toast(ui.T('nodes.toast.createFailed', { error: error.message }), { kind: 'error' });
     }
   }

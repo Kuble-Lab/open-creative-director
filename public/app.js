@@ -565,4 +565,7 @@ window.addEventListener('hashchange', async () => {
   }
 });
 
-init();
+// Wait for the workflow editor's hash guard. On a fast local server the first chat
+// can otherwise replace a #w= or #app= deep link before the node scripts load.
+if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', init, { once: true });
+else init();

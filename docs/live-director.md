@@ -2,9 +2,11 @@
 
 ## Deutsch
 
+Im leeren Chat öffnet **Workflow-Assistent öffnen** den zuletzt verwendeten Workflow. Ohne bisherigen Workflow kannst du dort einen neuen mit dem Assistenten anlegen. Ein Link mit `#w=<id>&assistant=1` öffnet das Panel direkt. Das Mikrofon bleibt aus.
+
 1. Lege einen [Gemini-API-Schlüssel](https://aistudio.google.com/apikey) in den Einstellungen unter **Dienste** oder als `GEMINI_API_KEY` auf dem Server ab. Verwende einen WebRTC-Browser über HTTPS oder auf localhost.
-2. Öffne **Nodes → Workflow → Assistent → Live-Regie**. Wähle Gemini Live Duplex 1 für überlappende Gespräche oder Gemini Live 1 für mehrsprachige Gespräche. Die Sprache folgt der Oberfläche. Duplex ist auf Englisch optimiert.
-3. Aktiviere bei Bedarf die Bildschirmfreigabe. Klicke auf **Mit Mikrofon starten**. Wähle beim Teilen möglichst nur das gewünschte Fenster aus. Eine Kamera und der Systemton werden nicht angefordert.
+2. Öffne einen Workflow unter **Nodes**. Klicke auf **Assistent** in der oberen Leiste oder im leeren Workflow auf **Assistent öffnen**. Der Bereich **Mit Gemini sprechen** ist bereits offen. Fehlt der Schlüssel, führt **Gemini-Schlüssel hinterlegen** direkt zum Eingabefeld. Mit **Speichern und zurück** kommst du zum Assistenten. Wähle Gemini Live Duplex 1 für überlappende Gespräche oder Gemini Live 1 für mehrsprachige Gespräche. Die Sprache folgt der Oberfläche. Duplex ist auf Englisch optimiert.
+3. Aktiviere bei Bedarf die Bildschirmfreigabe. Klicke auf **Gespräch starten**. Wähle beim Teilen möglichst nur das gewünschte Fenster aus. Eine Kamera und der Systemton werden nicht angefordert.
 4. Frage etwa «Welche Schritte laufen gerade?» oder «Recherchiere, wer Inkling testen kann.» Während der Recherche kannst du das Briefing präzisieren. Für einen bestehenden Recherche-Node wähle genau diesen Node aus und aktiviere **Ausgewählte Recherchen mit Google teilen**. Frage dann nach dem Ergebnis. Die Freigabe gilt während dieser Sitzung für den jeweils ausgewählten Recherche-Node. Die App übergibt maximal 5000 Zeichen Notizen und 2500 Zeichen Quellen.
 5. Für eine Änderung am Workflow übernimm den Entwurf ins Textfeld und prüfe ihn vor dem Senden. Einen vorgeschlagenen Lauf startest du über den angezeigten Knopf. Bei kostenpflichtigen Schritten erscheint die Kostenabfrage auch bei eingeschalteter automatischer Freigabe.
 6. Öffne während des Gesprächs die Timeline. Bitte um einen Feedbackentwurf zum aktuellen Clip. Prüfe den Text beim Clip, bevor du ihn abschickst. Bei einem Clipwechsel muss Gemini die Position neu abfragen.
@@ -21,7 +23,9 @@ Sitzung, Hintergrundverarbeitung und Suche können beim Google-Konto Kosten ausl
 
 ## English
 
-Configure `GEMINI_API_KEY` in the server environment or Settings. Open a workflow in **Nodes → Assistant → Live direction** in a WebRTC browser on HTTPS or localhost. Choose **Gemini Live Duplex 1** for overlapping conversation (optimized for English) or **Gemini Live 1** for multilingual work. The app uses the interface language. Screen sharing is optional. Start with the microphone and approve the browser prompts.
+On an empty chat, **Open workflow assistant** opens the last workflow. If there is no last workflow, the button offers to create one. A link with `#w=<id>&assistant=1` opens the panel directly with the microphone off.
+
+Configure `GEMINI_API_KEY` in the server environment or Settings. Open a workflow in **Nodes** in a WebRTC browser on HTTPS or localhost. Click **Assistant** in the toolbar or **Open assistant** on the empty canvas. **Talk to Gemini** opens automatically. Use **Add Gemini key** to go directly to the settings field if needed, then **Save and return**. Choose **Gemini Live Duplex 1** for overlapping conversation (optimized for English) or **Gemini Live 1** for multilingual work. The app uses the interface language. Screen sharing is optional. Choose **Start voice chat** and approve the browser prompts.
 
 Ask about the current selection, research a topic with Google Search or discuss the current timeline clip. To share existing research, enable **Share selected research with Google** during the call and select exactly one research node. The permission follows the selection. Ask for the result when ready. The client sends up to 5000 characters of notes and 2500 of sources. Workflow instructions and clip feedback are drafts. Submit them manually. A proposed node run requires a click and the initial cost dialog for paid steps even when automatic approval is enabled.
 

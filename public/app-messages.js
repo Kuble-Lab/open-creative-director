@@ -240,6 +240,8 @@ function renderDetail() {
     body.textContent = t('empty.body');
     empty.append(title, body);
     el.messages.appendChild(empty);
+    // Other views can offer a shortcut without the chat importing their controllers.
+    window.dispatchEvent(new CustomEvent('oc:empty-chat', { detail: empty }));
     return;
   }
 
